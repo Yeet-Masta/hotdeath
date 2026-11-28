@@ -6,6 +6,7 @@ import com.smorgasbork.hotdeath.engine.DeckType
 import com.smorgasbork.hotdeath.engine.Direction
 import com.smorgasbork.hotdeath.engine.Game
 import com.smorgasbork.hotdeath.engine.GameEvent
+import com.smorgasbork.hotdeath.engine.checkCard
 import com.smorgasbork.hotdeath.engine.GameMessage
 import com.smorgasbork.hotdeath.engine.PenaltyType
 import com.smorgasbork.hotdeath.engine.Player

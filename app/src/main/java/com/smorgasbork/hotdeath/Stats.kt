@@ -89,8 +89,11 @@ class GameRecorder(private val stats: Stats) {
 		when (e) {
 			ViewEvent.RoundReset -> plays.clear()
 			is ViewEvent.Discarded -> {
-				plays.addFirst(PlayRecord(e.card, e.from))
-				while (plays.size > MAX_HISTORY) plays.removeLast()
+				// Only what was shown on the table: fast-forward skips drawing the cards.
+				if (!v.fastForward) {
+					plays.addFirst(PlayRecord(e.card, e.from))
+					while (plays.size > MAX_HISTORY) plays.removeLast()
+				}
 				if (e.from == me) deck?.get(e.card)?.type?.let(stats::played)
 			}
 			is ViewEvent.Message -> when (val m = e.message) {

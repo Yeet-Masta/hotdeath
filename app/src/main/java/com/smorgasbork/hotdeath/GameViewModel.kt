@@ -58,12 +58,22 @@ class GameViewModel(app: Application, mode: Int) : AndroidViewModel(app) {
 	/** Counts stats and keeps recent plays for every update, even while no screen is attached. */
 	val recorder = GameRecorder(Stats(app))
 
+	val replays = ReplayStore(app.filesDir)
+	/** Records this game for a replay; a continued game carries on its recording. */
+	val replay: ReplayRecorder? = session?.let {
+		ReplayRecorder(replays, multiplayer = !it.savable, append = mode == GameActivity.STARTUP_MODE_CONTINUE)
+	}
+	/** The player has answered whether to keep this game's replay. */
+	var replayDecided = false
+
 	/** The game screen's listener; updates arrive here first. */
 	var ui: SessionListener? = null
 
 	init {
 		session?.listener = SessionListener { v, e ->
 			recorder.record(v, e)
+			// A game run here knows every hand, so its replay can show them all.
+			replay?.record(v, e, (session as? HostSession)?.game?.players?.map { p -> p.hand.heldCards.map { it.deckIndex } })
 			ui?.onUpdate(v, e)
 		}
 	}
@@ -71,6 +81,7 @@ class GameViewModel(app: Application, mode: Int) : AndroidViewModel(app) {
 	fun start() = session?.start()
 
 	fun pause() {
+		replay?.pause()
 		// A multiplayer host keeps running for the other players.
 		if (session?.savable == true) session.pause()
 	}
@@ -89,6 +100,7 @@ class GameViewModel(app: Application, mode: Int) : AndroidViewModel(app) {
 	}
 
 	override fun onCleared() {
+		replay?.pause()
 		session?.close()
 		handoff?.scope?.cancel()
 		handoff?.cleanup?.invoke()

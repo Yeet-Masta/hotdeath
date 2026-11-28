@@ -215,6 +215,9 @@ class NetworkGameTest {
 		assertTrue(SessionStatus.PlayerBack(Seat.WEST, "West") in statuses)
 		val b = Bot(back!!, t.deck)
 		back!!.listener = SessionListener(b::onUpdate)
+		// Like the game screen, start from the table already received: the host
+		// does not send an unchanged table again.
+		back!!.view?.let { b.onUpdate(it, null) }
 		withTimeout(120_000) { while (!game.gameOver) yield() }
 		assertTrue(b.updates > 10)
 	}

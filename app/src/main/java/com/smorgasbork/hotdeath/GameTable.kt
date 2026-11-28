@@ -14,7 +14,6 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.os.Bundle
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -22,8 +21,6 @@ import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
-import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
-import androidx.customview.widget.ExploreByTouchHelper
 import com.smorgasbork.hotdeath.engine.CardColor
 import com.smorgasbork.hotdeath.engine.CardDeck
 import com.smorgasbork.hotdeath.engine.CardType
@@ -52,8 +49,11 @@ import kotlin.math.min
 class GameTable(context: Context) : View(context) {
 
 	private var view: TableView? = null
+	/** The table as last shown. */
+	internal val tableView: TableView? get() = view
 	private var deck: CardDeck? = null
-	private var familyFriendly = true
+	internal var familyFriendly = true
+		private set
 
 	/** Sends the player's moves to the game. */
 	var onAction: ((PlayerAction) -> Unit)? = null
@@ -67,8 +67,7 @@ class GameTable(context: Context) : View(context) {
 	var bottomMarginExternal = 0
 
 	/** Where game messages should be shown (top of the viewer's area). */
-	var messageAnchorY = 0
-		private set
+	val messageAnchorY: Int get() = geo.messageAnchorY
 
 	// ── sprites ───────────────────────────────────────────────────────────────
 
@@ -113,35 +112,13 @@ class GameTable(context: Context) : View(context) {
 
 	// ── layout (indexed by screen position: SOUTH = bottom = the viewer) ──────
 
-	private var cardW = 0f
-	private var cardH = 0f
-	private var badge = 0f
-	private var emoW = 0f
-	private var emoH = 0f
-	private var spacing = 0f
-	private var spacingSouth = 0f
-	private var stackStep = 0f
-	private var maxCards = 7
-
-	private val ptSeat = Array(4) { PointF() }
-	private val ptEmoticon = Array(4) { PointF() }
-	private val ptHeldOffsetBadge = Array(4) { PointF() }
-	private val ptTableOffsetBadge = Array(4) { PointF() }
-	private val ptHeldOverflowBadge = Array(4) { PointF() }
-	private val ptTableOverflowBadge = Array(4) { PointF() }
-	private val ptScore = Array(4) { PointF() }
-	private val ptPointer = PointF()
-	private val ptDrawPile = PointF()
-	private val ptDiscardPile = PointF()
-	private val ptDiscardBadge = PointF()
-	private val ptWinner = PointF()
-	private var winnerW = 0f
-	private var winnerH = 0f
-
+	private val geo = TableGeometry()
 	private val heldRect = arrayOfNulls<RectF>(4)
 	private val tableRect = arrayOfNulls<RectF>(4)
-	private var drawPileRect = RectF()
-	private var discardRect = RectF()
+	internal var drawPileRect = RectF()
+		private set
+	internal var discardRect = RectF()
+		private set
 
 	// ── touch (screen positions) ──────────────────────────────────────────────
 
@@ -161,9 +138,8 @@ class GameTable(context: Context) : View(context) {
 
 	// ── accessibility ─────────────────────────────────────────────────────────
 
-	private class A11yCard(val id: Int, val rect: RectF)
-	private val myCards = ArrayList<A11yCard>()
-	private val a11y = TableAccessibility()
+	internal val myCards = ArrayList<A11yCard>()
+	private val a11y = TableAccessibility(this, geo)
 
 	init {
 		setBackgroundResource(R.drawable.table_background)
@@ -184,7 +160,7 @@ class GameTable(context: Context) : View(context) {
 	/** Who sits at screen position [p]. */
 	private fun seatAt(p: Seat): Seat = Seat.entries[(p.index + me.index) % 4]
 
-	private fun typeOf(id: Int): CardType? = if (id < 0) null else deck?.get(id)?.type
+	internal fun typeOf(id: Int): CardType? = if (id < 0) null else deck?.get(id)?.type
 
 	// =========================================================================
 	// Binding
@@ -213,7 +189,7 @@ class GameTable(context: Context) : View(context) {
 	private fun setView(v: TableView) {
 		if (deck?.deckType != v.deckType) deck = CardDeck(v.deckType)
 		view = v
-		contentDescription = describe()
+		contentDescription = a11y.describe()
 		a11y.invalidateRoot()
 		invalidate()
 	}
@@ -227,22 +203,22 @@ class GameTable(context: Context) : View(context) {
 				chooser.snap(false)
 			}
 			is ViewEvent.Dealt -> {
-				val o = dealOrigin(pos(e.dealer))
+				val o = geo.dealOrigin(pos(e.dealer))
 				sprite(e.card).move(o.x, o.y, false, e.durationMs, now)
 			}
-			is ViewEvent.Drawn -> sprite(e.card).move(ptDrawPile.x, ptDrawPile.y, false, e.durationMs, now)
-			is ViewEvent.Flipped -> sprite(e.card).moveFromHere(e.durationMs, now, ptDrawPile.x, ptDrawPile.y)
+			is ViewEvent.Drawn -> sprite(e.card).move(geo.ptDrawPile.x, geo.ptDrawPile.y, false, e.durationMs, now)
+			is ViewEvent.Flipped -> sprite(e.card).moveFromHere(e.durationMs, now, geo.ptDrawPile.x, geo.ptDrawPile.y)
 			is ViewEvent.Discarded -> {
 				val s = sprite(e.card)
 				if (s.placed) s.moveFromHere(e.durationMs, now, 0f, 0f)
 				else {
 					// It came from a face-down hand (or the draw pile): start at that hand.
-					val from = e.from?.let { ptSeat[pos(it).index] } ?: ptDrawPile
+					val from = e.from?.let { geo.ptSeat[pos(it).index] } ?: geo.ptDrawPile
 					s.move(from.x, from.y, false, e.durationMs, now)
 				}
 			}
 			is ViewEvent.CheatSwap -> {
-				sprite(e.newCard).move(ptDrawPile.x, ptDrawPile.y, false, e.durationMs, now)
+				sprite(e.newCard).move(geo.ptDrawPile.x, geo.ptDrawPile.y, false, e.durationMs, now)
 				val old = sprite(e.oldCard)
 				val f = CardSprite().apply { move(old.x, old.y, old.shownFaceUp, e.durationMs, now) }
 				flights += Flight(f, typeOf(e.oldCard))
@@ -263,124 +239,18 @@ class GameTable(context: Context) : View(context) {
 	override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
 		super.onSizeChanged(w, h, oldw, oldh)
 		if (w == 0 || h == 0) return
-		val d = resources.displayMetrics.density
-
-		// The table needs about 7 card widths across and 4.4 card heights down.
-		val usableH = (h - bottomMarginExternal).toFloat()
-		cardH = min(usableH / 4.4f, w / 7f / CARD_ASPECT).coerceIn(40 * d, 140 * d)
-		cardW = cardH * CARD_ASPECT
-		badge = cardW * 27f / 52f
-		emoW = cardW * 27f / 52f
-		emoH = cardW * 20f / 52f
-		winnerW = cardW * 201f / 52f
-		winnerH = cardW * 48f / 52f
-		stackStep = cardH / 40f
-		paintScore.textSize = cardH * 0.15f
-		paintBadge.textSize = cardH * 0.175f
-
-		val leftMargin = cardW / 4
-		val rightMargin = cardW / 4
-		var topMargin = cardH / 3
-		var bottomMargin = cardH / 3 + bottomMarginExternal
-		if (h < 4.5f * cardH) {
-			topMargin = cardH / 4
-			bottomMargin = cardH / 4 + bottomMarginExternal
-		}
-
+		geo.measureCards(w, h, resources.displayMetrics.density, bottomMarginExternal)
+		paintScore.textSize = geo.cardH * 0.15f
+		paintBadge.textSize = geo.cardH * 0.175f
 		paintScore.getTextBounds("0", 0, 1, textBounds)
-		val textH = textBounds.height().toFloat()
+		geo.place(w, h, bottomMarginExternal, textBounds.height().toFloat())
 
-		spacing = cardW / 2
-		spacingSouth = 2 * cardW / 3
-
-		// Layout 1: N/S hands sit between the E/W hands.
-		val maxHuman1 = ((w - 2 * cardW - 2 * leftMargin - 2 * rightMargin - cardW) / spacingSouth).toInt() + 1
-		val maxComputer1 = ((h - topMargin - bottomMargin - textH * 1.2f - cardH) / spacing).toInt() + 1
-		// Layout 2: E/W hands sit between the N/S hands.
-		val maxHuman2 = ((w - leftMargin - rightMargin - cardW) / spacingSouth).toInt() + 1
-		val maxComputer2 = ((h - 2 * cardH - 2 * topMargin - 2 * bottomMargin - cardH) / spacing).toInt() + 1
-		maxCards = max(1, max(min(maxComputer1, maxHuman1), min(maxComputer2, maxHuman2)))
-
-		val maxWidthHand = (maxCards - 1) * spacing + cardW
-		val maxHeightHand = (maxCards - 1) * spacing + cardH
-		val maxWidthHandHuman = (maxCards - 1) * spacingSouth + cardW
-		val vertCentre = (h - bottomMargin + topMargin) / 2
-
-		at(Seat.NORTH).set(w / 2f, topMargin)
-		at(Seat.EAST).set(w - (cardW + rightMargin), vertCentre)
-		at(Seat.SOUTH).set(w / 2f, h - (cardH + bottomMargin))
-		at(Seat.WEST).set(leftMargin, vertCentre)
-
-		val ringSize = (4 * cardW).toInt()
+		val ringSize = (4 * geo.cardW).toInt()
 		bmpPointer = vectorBitmap(R.drawable.pointer, ringSize)
 		bmpRing = vectorBitmap(R.drawable.ring_segment, ringSize)
 		bmpChooser = vectorBitmap(R.drawable.colorchooser, ringSize)
 
-		ptPointer.set(w / 2f, vertCentre)
-		ptDrawPile.set(w / 2f - cardW * 5 / 4, (h - bottomMargin + topMargin - cardH) / 2)
-		ptDiscardPile.set(w / 2f + cardW / 4, ptDrawPile.y)
-		ptDiscardBadge.set(ptDiscardPile.x + cardW - badge / 2, ptDiscardPile.y + cardH - badge / 2)
-
-		val south = at(Seat.SOUTH)
-		ptWinner.set(south.x - winnerW / 2, south.y - cardH / 2 * 3 - winnerH * 5 / 4)
-		messageAnchorY = (south.y - 3 * cardH / 4).toInt()
-
-		layoutEmoticons()
-		layoutBadges(maxWidthHand, maxHeightHand, maxWidthHandHuman)
-		layoutScores(maxHeightHand, textH)
-
 		onLayoutReady?.invoke()
-	}
-
-	private fun at(p: Seat) = ptSeat[p.index]
-
-	private fun layoutEmoticons() {
-		val n = at(Seat.NORTH); val e = at(Seat.EAST); val s = at(Seat.SOUTH); val w = at(Seat.WEST)
-		ptEmoticon[Seat.NORTH.index].set(n.x - emoW / 2, n.y + cardH * 11 / 10)
-		ptEmoticon[Seat.EAST.index].set(e.x - emoW - cardW / 10, e.y - emoH / 2)
-		ptEmoticon[Seat.SOUTH.index].set(s.x - emoW / 2, s.y - emoH - cardH / 10)
-		ptEmoticon[Seat.WEST.index].set(w.x + cardW * 11 / 10, w.y - emoH / 2)
-	}
-
-	private fun layoutBadges(maxWidthHand: Float, maxHeightHand: Float, maxWidthHandHuman: Float) {
-		val b = badge
-		fun put(p: Seat, heldOff: PointF, tableDx: Float, tableDy: Float, heldOver: PointF) {
-			val i = p.index
-			ptHeldOffsetBadge[i].set(heldOff)
-			ptTableOffsetBadge[i].set(heldOff.x + tableDx, heldOff.y + tableDy)
-			ptHeldOverflowBadge[i].set(heldOver)
-			ptTableOverflowBadge[i].set(heldOver.x + tableDx, heldOver.y + tableDy)
-		}
-		val n = at(Seat.NORTH)
-		put(Seat.NORTH, PointF(n.x - maxWidthHand / 2 - b / 2, n.y - b / 2), 0f, cardH * 3 / 2,
-			PointF(n.x + maxWidthHand / 2 - b / 2, n.y - b / 2))
-		val e = at(Seat.EAST)
-		put(Seat.EAST, PointF(e.x + cardW - b / 2, e.y - maxHeightHand / 2 - b / 2), -cardW * 3 / 2, 0f,
-			PointF(e.x + cardW - b / 2, e.y + maxHeightHand / 2 - b / 2))
-		val s = at(Seat.SOUTH)
-		put(Seat.SOUTH, PointF(s.x - maxWidthHandHuman / 2 - b / 2, s.y + cardH - b / 2), 0f, -cardH * 5 / 3,
-			PointF(s.x + maxWidthHandHuman / 2 - b / 2, s.y + cardH - b / 2))
-		val w = at(Seat.WEST)
-		put(Seat.WEST, PointF(w.x - b / 2, w.y - maxHeightHand / 2 - b / 2), cardW * 3 / 2, 0f,
-			PointF(w.x - b / 2, w.y + maxHeightHand / 2 - b / 2))
-	}
-
-	private fun layoutScores(maxHeightHand: Float, textH: Float) {
-		val th = textH * 1.1f
-		val n = at(Seat.NORTH); val e = at(Seat.EAST); val s = at(Seat.SOUTH); val w = at(Seat.WEST)
-		ptScore[Seat.NORTH.index].set(n.x, n.y - th)
-		ptScore[Seat.EAST.index].set(e.x + cardW, e.y - maxHeightHand / 2 - th)
-		ptScore[Seat.SOUTH.index].set(s.x, s.y + cardH + textH * 1.5f)
-		ptScore[Seat.WEST.index].set(w.x, w.y - maxHeightHand / 2 - th)
-	}
-
-	/** Where cards fly in from when dealt by the player at screen position [p]. */
-	private fun dealOrigin(p: Seat): PointF {
-		val d = p.index
-		val pt = ptSeat[d]
-		val x = pt.x - cardW / 2 * (1 - d % 2) + cardW * 2 * (if (d % 2 == 1) d - 2 else 0)
-		val y = pt.y - cardH / 2 * (d % 2) + cardH * 2 * (if (d % 2 == 0) 1 - d else 0)
-		return PointF(x, y)
 	}
 
 	// =========================================================================
@@ -389,7 +259,7 @@ class GameTable(context: Context) : View(context) {
 
 	override fun onDraw(canvas: Canvas) {
 		val v = view ?: return
-		if (cardW == 0f) return
+		if (geo.cardW == 0f) return
 		val now = SystemClock.uptimeMillis()
 		var animating = pointer.update(now) or ring.update(now) or chooser.update(now)
 
@@ -417,14 +287,14 @@ class GameTable(context: Context) : View(context) {
 			val it = flights.iterator()
 			while (it.hasNext()) {
 				val f = it.next()
-				val flip = f.sprite.frame(now, ptDrawPile.x, ptDrawPile.y, false)
+				val flip = f.sprite.frame(now, geo.ptDrawPile.x, geo.ptDrawPile.y, false)
 				drawCard(canvas, f.type, f.sprite.x, f.sprite.y, f.sprite.shownFaceUp, flip)
 				if (!f.sprite.moving) it.remove()
 			}
 			animating = animating || moving.isNotEmpty() || flights.isNotEmpty()
 
 			drawColorChooser(canvas)
-			v.gameWinner?.let { drawBitmap(canvas, bmpWinner[pos(it).index], ptWinner.x, ptWinner.y, winnerW, winnerH) }
+			v.gameWinner?.let { drawBitmap(canvas, bmpWinner[pos(it).index], geo.ptWinner.x, geo.ptWinner.y, geo.winnerW, geo.winnerH) }
 			drawPenalty(canvas, v)
 		}
 
@@ -442,7 +312,7 @@ class GameTable(context: Context) : View(context) {
 				if (p.number % 2 == 0) matrix.postScale(1f, -1f) else matrix.postScale(-1f, 1f)
 			}
 			matrix.postRotate(i * (360f / DirectionRing.SEGMENTS) * sign)
-			matrix.postTranslate(ptPointer.x, ptPointer.y)
+			matrix.postTranslate(geo.ptPointer.x, geo.ptPointer.y)
 			paintTint.colorFilter = PorterDuffColorFilter(ring.segmentColors[i], PorterDuff.Mode.MULTIPLY)
 			canvas.drawBitmap(br, matrix, paintTint)
 		}
@@ -451,7 +321,7 @@ class GameTable(context: Context) : View(context) {
 		matrix.postTranslate(-bp.width / 2f, -bp.height / 2f)
 		matrix.postRotate(pointer.rot)
 		matrix.postScale(pointer.scale, pointer.scale)
-		matrix.postTranslate(ptPointer.x, ptPointer.y)
+		matrix.postTranslate(geo.ptPointer.x, geo.ptPointer.y)
 		paintTint.colorFilter = PorterDuffColorFilter(CardColor.WILD.rgb(), PorterDuff.Mode.MULTIPLY)
 		canvas.drawBitmap(bp, matrix, paintTint)
 	}
@@ -464,7 +334,7 @@ class GameTable(context: Context) : View(context) {
 			matrix.setTranslate(-b.width / 2f, -b.height / 2f)
 			matrix.postRotate(i * (360f / ColorChooserSprite.SEGMENTS))
 			matrix.postScale(scale, scale)
-			matrix.postTranslate(ptPointer.x, ptPointer.y)
+			matrix.postTranslate(geo.ptPointer.x, geo.ptPointer.y)
 			paintTint.colorFilter = PorterDuffColorFilter(chooser.segmentColors[i], PorterDuff.Mode.MULTIPLY)
 			canvas.drawBitmap(b, matrix, paintTint)
 		}
@@ -474,32 +344,32 @@ class GameTable(context: Context) : View(context) {
 
 	/** The draw pile is all backs: no card in it has an identity on this screen. */
 	private fun drawDrawPile(canvas: Canvas, v: TableView): RectF {
-		val pt = ptDrawPile
+		val pt = geo.ptDrawPile
 		val n = v.drawPileSize
-		if (n == 0) return RectF(pt.x, pt.y, pt.x + cardW, pt.y + cardH)
+		if (n == 0) return RectF(pt.x, pt.y, pt.x + geo.cardW, pt.y + geo.cardH)
 		val skip = stackSkip(v)
 		var x = pt.x
 		var y = pt.y
 		for (i in 0 until n) {
 			if (i % skip == 0 || i >= n - 2) {
-				val off = (i / skip) * stackStep
+				val off = (i / skip) * geo.stackStep
 				x = pt.x + off
 				y = pt.y + off
 				drawCard(canvas, null, x, y, false, 0f)
 			}
 		}
-		return RectF(pt.x, pt.y, x + cardW, y + cardH)
+		return RectF(pt.x, pt.y, x + geo.cardW, y + geo.cardH)
 	}
 
 	private fun drawDiscardPile(canvas: Canvas, v: TableView, now: Long): RectF {
-		val pt = ptDiscardPile
+		val pt = geo.ptDiscardPile
 		val n = v.discard.size
-		if (n == 0) return RectF(pt.x, pt.y, pt.x + cardW, pt.y + cardH)
+		if (n == 0) return RectF(pt.x, pt.y, pt.x + geo.cardW, pt.y + geo.cardH)
 		val skip = stackSkip(v)
 		var x = pt.x
 		var y = pt.y
 		v.discard.forEachIndexed { i, id ->
-			val off = (i / skip) * stackStep
+			val off = (i / skip) * geo.stackStep
 			val s = sprite(id)
 			val flip = s.frame(now, pt.x + off, pt.y + off, true)
 			if (s.moving) {
@@ -510,12 +380,8 @@ class GameTable(context: Context) : View(context) {
 				drawCard(canvas, typeOf(id), x, y, s.shownFaceUp, flip)
 			}
 		}
-		return RectF(pt.x, pt.y, x + cardW, y + cardH)
+		return RectF(pt.x, pt.y, x + geo.cardW, y + geo.cardH)
 	}
-
-	private class HandLayout(val x: Float, val y: Float, val dx: Float, val dy: Float, val rect: RectF)
-
-	private fun spacingFor(p: Seat) = if (p == Seat.SOUTH) spacingSouth else spacing
 
 	private fun drawHand(canvas: Canvas, pv: PlayerView, now: Long) {
 		val p = pos(pv.seat)
@@ -523,17 +389,16 @@ class GameTable(context: Context) : View(context) {
 		val table = pv.table
 		val held = pv.held
 
-		heldOffset[i] = clamp(heldOffset[i], 0, held.size - maxCards)
-		tableOffset[i] = clamp(tableOffset[i], 0, table.size - maxCards)
-		val hOff = clamp(heldOffset[i] + heldDrag[i], 0, held.size - maxCards)
-		val tOff = clamp(tableOffset[i] + tableDrag[i], 0, table.size - maxCards)
-		val sp = spacingFor(p)
+		heldOffset[i] = clamp(heldOffset[i], 0, held.size - geo.maxCards)
+		tableOffset[i] = clamp(tableOffset[i], 0, table.size - geo.maxCards)
+		val hOff = clamp(heldOffset[i] + heldDrag[i], 0, held.size - geo.maxCards)
+		val tOff = clamp(tableOffset[i] + tableDrag[i], 0, table.size - geo.maxCards)
 		val mine = pv.seat == me
 
-		val tl = handLayout(p, true, min(table.size - tableOffset[i], maxCards), sp)
+		val tl = geo.handLayout(p, true, min(table.size - tableOffset[i], geo.maxCards))
 		tableRect[i] = tl.rect
-		val hl = handLayout(p, false, min(held.size - heldOffset[i], maxCards), sp)
-		heldRect[i] = if (mine && p == Seat.SOUTH) RectF(hl.rect).apply { top -= cardH / 8 } else hl.rect
+		val hl = geo.handLayout(p, false, min(held.size - heldOffset[i], geo.maxCards))
+		heldRect[i] = if (mine && p == Seat.SOUTH) RectF(hl.rect).apply { top -= geo.cardH / 8 } else hl.rect
 		val raised = if (mine) view?.legal ?: emptyList() else emptyList()
 
 		// Face-up table cards lie in front of the hand, toward the middle of the
@@ -547,53 +412,26 @@ class GameTable(context: Context) : View(context) {
 			layCards(canvas, table, tOff, tl, now, mine = false)
 		}
 
-		drawCountBadge(canvas, tOff, ptTableOffsetBadge[i])
-		drawCountBadge(canvas, hOff, ptHeldOffsetBadge[i])
-		drawCountBadge(canvas, table.size - tOff - maxCards, ptTableOverflowBadge[i])
-		drawCountBadge(canvas, held.size - hOff - maxCards, ptHeldOverflowBadge[i])
-	}
-
-	private fun handLayout(p: Seat, tableCards: Boolean, numShowing: Int, sp: Float): HandLayout {
-		val pt = ptSeat[p.index]
-		val len = if (numShowing < 1) 0f else (numShowing - 1) * sp
-		return when (p) {
-			Seat.SOUTH, Seat.NORTH -> {
-				val w = if (numShowing < 1) 0f else len + cardW
-				val x = pt.x - w / 2
-				val y = when {
-					!tableCards -> pt.y
-					p == Seat.SOUTH -> pt.y - cardH * 2 / 3
-					else -> pt.y + cardH / 2
-				}
-				HandLayout(x, y, sp, 0f, RectF(x, y, x + w, y + cardH))
-			}
-			Seat.WEST, Seat.EAST -> {
-				val hh = if (numShowing < 1) 0f else len + cardH
-				val x = when {
-					!tableCards -> pt.x
-					p == Seat.WEST -> pt.x + cardW / 2
-					else -> pt.x - cardW / 2
-				}
-				val y = pt.y - hh / 2
-				HandLayout(x, y, 0f, sp, RectF(x, y, x + cardW, y + hh))
-			}
-		}
+		drawCountBadge(canvas, tOff, geo.ptTableOffsetBadge[i])
+		drawCountBadge(canvas, hOff, geo.ptHeldOffsetBadge[i])
+		drawCountBadge(canvas, table.size - tOff - geo.maxCards, geo.ptTableOverflowBadge[i])
+		drawCountBadge(canvas, held.size - hOff - geo.maxCards, geo.ptHeldOverflowBadge[i])
 	}
 
 	/** [raised] cards (the ones you may play now) sit a little higher. */
 	private fun layCards(canvas: Canvas, ids: List<Int>, offset: Int, l: HandLayout, now: Long, mine: Boolean, raised: List<Int> = emptyList()) {
 		var x = l.x
 		var y = l.y
-		val stop = min(offset + maxCards, ids.size)
+		val stop = min(offset + geo.maxCards, ids.size)
 		for ((j, id) in ids.withIndex()) {
 			val face = id >= 0
 			val s = sprite(id)
 			when {
 				j in offset until stop -> {
-					val lift = if (id in raised) cardH / 8 else 0f
+					val lift = if (id in raised) geo.cardH / 8 else 0f
 					val flip = s.frame(now, x, y - lift, face)
 					if (s.moving) moving += id to flip else drawCard(canvas, typeOf(id), s.x, s.y, s.shownFaceUp, flip)
-					if (mine) myCards += A11yCard(id, RectF(x, y, x + if (j == stop - 1) cardW else l.dx, y + cardH))
+					if (mine) myCards += A11yCard(id, RectF(x, y, x + if (j == stop - 1) geo.cardW else l.dx, y + geo.cardH))
 					x += l.dx
 					y += l.dy
 				}
@@ -608,9 +446,9 @@ class GameTable(context: Context) : View(context) {
 	}
 
 	private fun drawBadgeWithText(canvas: Canvas, pt: PointF, text: String) {
-		drawBitmap(canvas, bmpBadge, pt.x, pt.y, badge, badge)
+		drawBitmap(canvas, bmpBadge, pt.x, pt.y, geo.badge, geo.badge)
 		paintBadge.getTextBounds(text, 0, text.length, textBounds)
-		canvas.drawText(text, pt.x + badge / 2, pt.y + badge / 2 + textBounds.height() / 2f, paintBadge)
+		canvas.drawText(text, pt.x + geo.badge / 2, pt.y + geo.badge / 2 + textBounds.height() / 2f, paintBadge)
 	}
 
 	private fun drawCard(canvas: Canvas, type: CardType?, x: Float, y: Float, faceUp: Boolean, flip: Float) {
@@ -620,9 +458,9 @@ class GameTable(context: Context) : View(context) {
 		camera.rotateY(flip)
 		camera.getMatrix(matrix)
 		camera.restore()
-		matrix.preTranslate(-cardW / 2, -cardH / 2)
-		matrix.preScale(cardW / b.width, cardH / b.height)
-		matrix.postTranslate(x + cardW / 2, y + cardH / 2)
+		matrix.preTranslate(-geo.cardW / 2, -geo.cardH / 2)
+		matrix.preScale(geo.cardW / b.width, geo.cardH / b.height)
+		matrix.postTranslate(x + geo.cardW / 2, y + geo.cardH / 2)
 		canvas.drawBitmap(b, matrix, paintBitmap)
 	}
 
@@ -634,11 +472,11 @@ class GameTable(context: Context) : View(context) {
 	private fun drawPenalty(canvas: Canvas, v: TableView) {
 		val p = v.penalty ?: return
 		if (p.type == PenaltyType.CARD) {
-			drawBadgeWithText(canvas, ptDiscardBadge, "+" + p.numCards)
+			drawBadgeWithText(canvas, geo.ptDiscardBadge, "+" + p.numCards)
 		} else if (p.origCard >= 0 && p.origCard != v.lastPlayed) {
 			typeOf(p.origCard)?.let { t ->
 				val b = face(t)
-				drawBitmap(canvas, b, ptDiscardBadge.x, ptDiscardBadge.y, badge, badge * b.height / b.width)
+				drawBitmap(canvas, b, geo.ptDiscardBadge.x, geo.ptDiscardBadge.y, geo.badge, geo.badge * b.height / b.width)
 			}
 		}
 		drawEmoticon(canvas, v, p.victim, bmpEmoVictim)
@@ -648,18 +486,18 @@ class GameTable(context: Context) : View(context) {
 	private fun drawEmoticon(canvas: Canvas, v: TableView, seat: Seat?, emoticon: Bitmap) {
 		if (seat == null) return
 		val p = pos(seat)
-		val pt = ptEmoticon[p.index]
+		val pt = geo.ptEmoticon[p.index]
 		var dx = 0f
 		var dy = 0f
 		if (v.player(seat).table.isNotEmpty()) {
 			when (p) {
-				Seat.SOUTH -> dy -= cardH * 2 / 3
-				Seat.WEST -> dx += cardW / 2
-				Seat.NORTH -> dy += cardH / 2
-				Seat.EAST -> dx -= cardW / 2
+				Seat.SOUTH -> dy -= geo.cardH * 2 / 3
+				Seat.WEST -> dx += geo.cardW / 2
+				Seat.NORTH -> dy += geo.cardH / 2
+				Seat.EAST -> dx -= geo.cardW / 2
 			}
 		}
-		drawBitmap(canvas, emoticon, pt.x + dx, pt.y + dy, emoW, emoH)
+		drawBitmap(canvas, emoticon, pt.x + dx, pt.y + dy, geo.emoW, geo.emoH)
 	}
 
 	private fun drawScores(canvas: Canvas, v: TableView) {
@@ -670,7 +508,7 @@ class GameTable(context: Context) : View(context) {
 				Seat.WEST -> Paint.Align.LEFT
 				Seat.EAST -> Paint.Align.RIGHT
 			}
-			val pt = ptScore[p.index]
+			val pt = geo.ptScore[p.index]
 			val score = scoreText(v, pv)
 			// Name other people so everyone knows who sits where.
 			val label = if (v.name(pv.seat) != null && pv.seat != me) "${nameOf(pv.seat)}: $score" else score
@@ -715,7 +553,7 @@ class GameTable(context: Context) : View(context) {
 		}
 	}
 
-	private fun act(a: PlayerAction) = onAction?.invoke(a)
+	internal fun act(a: PlayerAction) = onAction?.invoke(a)
 
 	private fun touchDown(v: TableView, x: Float, y: Float): Boolean {
 		touchDown.set(x, y)
@@ -730,7 +568,7 @@ class GameTable(context: Context) : View(context) {
 			if (p != Seat.SOUTH && tableRect[p.index]?.contains(x, y) == true) { touchTablePos = p; break }
 			if (heldRect[p.index]?.contains(x, y) == true) {
 				// The lift strip of your hand overlaps your table cards.
-				if (tableRect[p.index]?.contains(x, y) == true && y < heldRect[p.index]!!.top + cardH / 8 &&
+				if (tableRect[p.index]?.contains(x, y) == true && y < heldRect[p.index]!!.top + geo.cardH / 8 &&
 					findTouchedCardInHand(v, p, PointF(x, y)) in v.player(seatAt(p)).table) touchTablePos = p
 				else touchHeldPos = p
 				break
@@ -742,8 +580,8 @@ class GameTable(context: Context) : View(context) {
 			return true
 		}
 
-		if (v.prompt == Prompt.Color && hypot(x - ptPointer.x, y - ptPointer.y) <= 1.5f * cardW) {
-			act(PlayerAction.Color(colorAt(x, y)))
+		if (v.prompt == Prompt.Color && hypot(x - geo.ptPointer.x, y - geo.ptPointer.y) <= geo.chooserRadius) {
+			act(PlayerAction.Color(geo.colorAt(x, y)))
 			return true
 		}
 		if (drawPileRect.contains(x, y)) {
@@ -772,8 +610,8 @@ class GameTable(context: Context) : View(context) {
 		if (p != null) {
 			val i = p.index
 			val pv = v.player(seatAt(p))
-			heldOffset[i] = clamp(heldOffset[i] + heldDrag[i], 0, pv.held.size - maxCards)
-			tableOffset[i] = clamp(tableOffset[i] + tableDrag[i], 0, pv.table.size - maxCards)
+			heldOffset[i] = clamp(heldOffset[i] + heldDrag[i], 0, pv.held.size - geo.maxCards)
+			tableOffset[i] = clamp(tableOffset[i] + tableDrag[i], 0, pv.table.size - geo.maxCards)
 			heldDrag[i] = 0
 			tableDrag[i] = 0
 			touchHeldPos = null
@@ -785,7 +623,7 @@ class GameTable(context: Context) : View(context) {
 
 	private fun touchMove(x: Float, y: Float): Boolean {
 		val p = touchHeldPos ?: touchTablePos ?: return false
-		val sp = spacingFor(p)
+		val sp = geo.spacingFor(p)
 		val cardOffset = if (p == Seat.NORTH || p == Seat.SOUTH) ((x - touchDown.x) / (sp / 2)).toInt()
 		else ((y - touchDown.y) / sp).toInt()
 
@@ -815,13 +653,6 @@ class GameTable(context: Context) : View(context) {
 		super.onDetachedFromWindow()
 	}
 
-	/** Quadrants clockwise from top-left: red, green, blue, yellow. */
-	private fun colorAt(x: Float, y: Float): CardColor = if (y < ptPointer.y) {
-		if (x < ptPointer.x) CardColor.RED else CardColor.GREEN
-	} else {
-		if (x > ptPointer.x) CardColor.BLUE else CardColor.YELLOW
-	}
-
 	private fun findTouchedCard(v: TableView, pt: PointF): Int? {
 		if (touchDiscardPile) return if (discardRect.contains(pt.x, pt.y)) v.discard.lastOrNull() else null
 		if (touchDrawPile) return null
@@ -832,11 +663,11 @@ class GameTable(context: Context) : View(context) {
 	private fun findTouchedCardInHand(v: TableView, p: Seat, pt: PointF): Int? {
 		val i = p.index
 		val pv = v.player(seatAt(p))
-		val sp = spacingFor(p)
+		val sp = geo.spacingFor(p)
 		fun pick(rect: RectF?, ids: List<Int>, offset: Int): Int? {
 			if (rect == null || !rect.contains(pt.x, pt.y) || ids.isEmpty()) return null
-			val start = clamp(offset, 0, ids.size - maxCards)
-			val showing = min(maxCards, ids.size - start)
+			val start = clamp(offset, 0, ids.size - geo.maxCards)
+			val showing = min(geo.maxCards, ids.size - start)
 			if (showing <= 0) return null
 			val along = if (p == Seat.NORTH || p == Seat.SOUTH) pt.x - rect.left else pt.y - rect.top
 			val idx = clamp((along / sp).toInt(), 0, showing - 1)
@@ -846,7 +677,7 @@ class GameTable(context: Context) : View(context) {
 		if (p != Seat.SOUTH) return pick(tableRect[i], pv.table, tableOffset[i]) ?: pick(heldRect[i], pv.held, heldOffset[i])
 		val held = pick(heldRect[i], pv.held, heldOffset[i])
 		// The strip above your hand only belongs to a card that is raised there.
-		val inLiftStrip = heldRect[i]?.let { pt.y < it.top + cardH / 8 } == true && p == Seat.SOUTH
+		val inLiftStrip = heldRect[i]?.let { pt.y < it.top + geo.cardH / 8 } == true && p == Seat.SOUTH
 		if (held != null && (!inLiftStrip || held in v.legal)) return held
 		return pick(tableRect[i], pv.table, tableOffset[i]) ?: held.takeIf { tableRect[i]?.contains(pt.x, pt.y) != true }
 	}
@@ -857,125 +688,6 @@ class GameTable(context: Context) : View(context) {
 
 	override fun dispatchHoverEvent(event: MotionEvent): Boolean =
 		a11y.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
-
-	private fun cardName(id: Int) = typeOf(id)?.let { CardText.cardName(context, it, familyFriendly) }
-		?: context.getString(R.string.a11y_card_back)
-
-	/** Spoken summary of the table. */
-	private fun describe(): String {
-		val v = view ?: return ""
-		val cp = v.currPlayer
-		if (v.roundComplete || cp == null) {
-			if (cp == null) return context.getString(R.string.a11y_table_dealing)
-			val scores = v.players.joinToString(", ") {
-				context.getString(R.string.a11y_score_entry, nameOf(it.seat), it.totalScore)
-			}
-			return context.getString(R.string.a11y_table_round_over, scores)
-		}
-		val hand = v.player(me).let { it.table + it.held }
-		return context.getString(
-			R.string.a11y_table_turn,
-			nameOf(cp),
-			if (v.lastPlayed >= 0) cardName(v.lastPlayed) else "",
-			CardText.colorName(context, v.currColor),
-			hand.size,
-			hand.joinToString(", ") { cardName(it) },
-		)
-	}
-
-	/**
-	 * Exposes the viewer's cards, the piles and the color chooser as virtual
-	 * views so TalkBack users can play.
-	 */
-	private inner class TableAccessibility : ExploreByTouchHelper(this@GameTable) {
-
-		private fun chooserRect(i: Int): RectF {
-			val r = 1.5f * cardW
-			val left = i == 0 || i == 3
-			val top = i == 0 || i == 1
-			return RectF(
-				if (left) ptPointer.x - r else ptPointer.x, if (top) ptPointer.y - r else ptPointer.y,
-				if (left) ptPointer.x else ptPointer.x + r, if (top) ptPointer.y else ptPointer.y + r,
-			)
-		}
-
-		private val chooserShown get() = view?.prompt == Prompt.Color
-
-		override fun getVirtualViewAt(x: Float, y: Float): Int {
-			if (chooserShown) {
-				for (i in 0 until 4) if (chooserRect(i).contains(x, y)) return ID_CHOOSER + i
-			}
-			myCards.forEachIndexed { i, a -> if (a.rect.contains(x, y)) return ID_CARD + i }
-			if (drawPileRect.contains(x, y)) return ID_DRAW_PILE
-			if (discardRect.contains(x, y)) return ID_DISCARD_PILE
-			return ExploreByTouchHelper.INVALID_ID
-		}
-
-		override fun getVisibleVirtualViews(ids: MutableList<Int>) {
-			if (view?.currPlayer == null) return
-			if (chooserShown) for (i in 0 until 4) ids += ID_CHOOSER + i
-			for (i in myCards.indices) ids += ID_CARD + i
-			ids += ID_DRAW_PILE
-			ids += ID_DISCARD_PILE
-		}
-
-		override fun onPopulateNodeForVirtualView(id: Int, node: AccessibilityNodeInfoCompat) {
-			val v = view
-			val r: RectF
-			when {
-				id >= ID_CHOOSER -> {
-					val i = id - ID_CHOOSER
-					r = chooserRect(i)
-					node.contentDescription = CardText.colorName(context, ColorChooserSprite.COLORS[i])
-					node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK)
-				}
-				id >= ID_CARD -> {
-					val a = myCards.getOrNull(id - ID_CARD)
-					r = a?.rect ?: RectF()
-					node.contentDescription = a?.let { cardName(it.id) } ?: ""
-					node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK)
-					node.addAction(AccessibilityNodeInfoCompat.ACTION_LONG_CLICK)
-				}
-				id == ID_DRAW_PILE -> {
-					r = drawPileRect
-					node.contentDescription = context.getString(R.string.a11y_draw_pile, v?.drawPileSize ?: 0)
-					node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK)
-				}
-				else -> {
-					r = discardRect
-					val top = v?.discard?.lastOrNull()
-					node.contentDescription = context.getString(R.string.a11y_discard_pile, top?.let(::cardName) ?: "")
-					node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK)
-					if (top != null) node.addAction(AccessibilityNodeInfoCompat.ACTION_LONG_CLICK)
-				}
-			}
-			val bounds = Rect()
-			r.roundOut(bounds)
-			if (bounds.isEmpty) bounds.set(0, 0, 1, 1)
-			@Suppress("DEPRECATION")
-			node.setBoundsInParent(bounds)
-		}
-
-		override fun onPerformActionForVirtualView(id: Int, action: Int, arguments: Bundle?): Boolean {
-			val v = view ?: return false
-			val click = action == AccessibilityNodeInfoCompat.ACTION_CLICK
-			val longClick = action == AccessibilityNodeInfoCompat.ACTION_LONG_CLICK
-			when {
-				id >= ID_CHOOSER && click -> act(PlayerAction.Color(ColorChooserSprite.COLORS[id - ID_CHOOSER]))
-				id >= ID_CARD -> {
-					val c = myCards.getOrNull(id - ID_CARD)?.id ?: return false
-					if (click && v.roundIsActive) act(PlayerAction.Play(c))
-					else if (longClick) typeOf(c)?.let { onCardHelp?.invoke(it) }
-					else return false
-				}
-				id == ID_DRAW_PILE && click -> act(if (v.waitingToStartRound) PlayerAction.NextRound else PlayerAction.Draw)
-				id == ID_DISCARD_PILE && click -> act(PlayerAction.DiscardTap)
-				id == ID_DISCARD_PILE && longClick -> v.discard.lastOrNull()?.let(::typeOf)?.let { onCardHelp?.invoke(it) }
-				else -> return false
-			}
-			return true
-		}
-	}
 
 	// =========================================================================
 	// Resources
@@ -1001,16 +713,9 @@ class GameTable(context: Context) : View(context) {
 	}
 
 	companion object {
-		/** Card width / height of the card artwork. */
-		private const val CARD_ASPECT = 52f / 80f
 		private const val HOLD_MS = 1000L
 		/** Screen positions, the viewer's own hand first. */
 		private val TOUCH_ORDER = listOf(Seat.SOUTH, Seat.WEST, Seat.NORTH, Seat.EAST)
-
-		private const val ID_DRAW_PILE = 1
-		private const val ID_DISCARD_PILE = 2
-		private const val ID_CARD = 100
-		private const val ID_CHOOSER = 1000
 
 		private fun clamp(v: Int, lo: Int, hi: Int): Int = max(lo, min(v, hi))
 	}

@@ -6,12 +6,16 @@ import android.os.Build
 import android.os.Bundle
 import android.text.method.ScrollingMovementMethod
 import android.view.View
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.annotation.LayoutRes
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDialog
+import java.text.DateFormat
+import java.util.Date
 
 class Main : AppCompatActivity() {
 
@@ -24,6 +28,7 @@ class Main : AppCompatActivity() {
 		findViewById<View>(R.id.btn_multiplayer).setOnClickListener { startActivity(Intent(this, MultiplayerActivity::class.java)) }
 		findViewById<View>(R.id.btn_settings).setOnClickListener { startActivity(Intent(this, Prefs::class.java)) }
 		findViewById<View>(R.id.btn_stats).setOnClickListener { showStats() }
+		findViewById<View>(R.id.btn_replays).setOnClickListener { showReplays() }
 		findViewById<View>(R.id.btn_help).setOnClickListener { startActivity(Intent(this, RulesActivity::class.java)) }
 		findViewById<View>(R.id.btn_about).setOnClickListener {
 			showTextDialog(R.layout.dlg_about, R.string.dlg_about_title, getString(R.string.dlg_about_text, versionName()))
@@ -75,6 +80,67 @@ class Main : AppCompatActivity() {
 					.setNegativeButton(android.R.string.cancel, null)
 					.show()
 			}
+			.show()
+	}
+
+	/** Saved replays: tap one to watch it, long-press to rename or delete it. */
+	private fun showReplays() {
+		val store = ReplayStore(filesDir)
+		store.list { replays ->
+			if (isFinishing) return@list
+			if (replays.isEmpty()) {
+				AlertDialog.Builder(this)
+					.setTitle(R.string.replays_title)
+					.setMessage(R.string.replays_none)
+					.setPositiveButton(android.R.string.ok, null)
+					.show()
+				return@list
+			}
+			val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+			val labels = replays.map { "${it.name}\n${date.format(Date(it.savedAt))}" }.toTypedArray()
+			val dlg = AlertDialog.Builder(this)
+				.setTitle(R.string.replays_title)
+				.setItems(labels) { _, i -> startActivity(ReplayActivity.intent(this, replays[i])) }
+				.setNegativeButton(android.R.string.cancel, null)
+				.show()
+			dlg.listView.setOnItemLongClickListener { _, _, i, _ ->
+				dlg.dismiss()
+				manageReplay(store, replays[i])
+				true
+			}
+		}
+	}
+
+	private fun manageReplay(store: ReplayStore, r: ReplayInfo) {
+		AlertDialog.Builder(this)
+			.setTitle(r.name)
+			.setItems(arrayOf(getString(R.string.replay_rename), getString(R.string.replay_delete))) { _, which ->
+				if (which == 0) renameReplay(store, r)
+				else AlertDialog.Builder(this)
+					.setMessage(getString(R.string.replay_delete_confirm, r.name))
+					.setPositiveButton(R.string.replay_delete) { _, _ -> store.delete(r) { showReplays() } }
+					.setNegativeButton(android.R.string.cancel) { _, _ -> showReplays() }
+					.show()
+			}
+			.setNegativeButton(android.R.string.cancel) { _, _ -> showReplays() }
+			.show()
+	}
+
+	private fun renameReplay(store: ReplayStore, r: ReplayInfo) {
+		val input = EditText(this).apply {
+			setText(r.name)
+			isSingleLine = true
+			selectAll()
+		}
+		val pad = (20 * resources.displayMetrics.density).toInt()
+		AlertDialog.Builder(this)
+			.setTitle(R.string.replay_rename)
+			.setView(FrameLayout(this).apply { setPadding(pad, 0, pad, 0); addView(input) })
+			.setPositiveButton(android.R.string.ok) { _, _ ->
+				val name = input.text.toString().trim()
+				if (name.isEmpty()) showReplays() else store.rename(r, name) { showReplays() }
+			}
+			.setNegativeButton(android.R.string.cancel) { _, _ -> showReplays() }
 			.show()
 	}
 

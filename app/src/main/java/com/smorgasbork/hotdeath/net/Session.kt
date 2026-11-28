@@ -74,6 +74,12 @@ class HostSession(
 	override var listener: SessionListener? = null
 	override var onStatus: ((SessionStatus) -> Unit)? = null
 
+	/** The last view sent to each remote seat, so unchanged views are not sent again. */
+	private val sent = HashMap<Seat, TableView>()
+	/** A plain state change is waiting to go to the remote players. */
+	private var dirty = false
+	private var flushQueued = false
+
 	init {
 		game.listener = GameListener(::publish)
 		for ((seat, link) in remotes) attach(seat, link)
@@ -113,7 +119,9 @@ class HostSession(
 		attach(seat, link)
 		game.takeBack(seat)
 		link.send(Wire.encode(WireMessage.Start(seat, tokens[seat])))
-		link.send(Wire.encode(WireMessage.Update(game.viewFor(seat, names), null)))
+		val v = game.viewFor(seat, names)
+		sent[seat] = v
+		link.send(Wire.encode(WireMessage.Update(v, null)))
 		onStatus?.invoke(SessionStatus.PlayerBack(seat, names[seat.index]))
 	}
 
@@ -144,8 +152,34 @@ class HostSession(
 		val v = game.viewFor(me, names)
 		view = v
 		listener?.onUpdate(v, e?.let { game.eventFor(it, me) })
+		if (live.isEmpty()) return
+		if (e == null || e == GameEvent.StateChanged) {
+			// The engine reports many state changes in a row (menus, prompts,
+			// pointer...). Send remote players only the state they end up in,
+			// once the engine yields, instead of a full table for each one.
+			dirty = true
+			if (!flushQueued) {
+				flushQueued = true
+				scope.launch {
+					flushQueued = false
+					if (dirty) sendToRemotes(null)
+				}
+			}
+			return
+		}
+		sendToRemotes(e)
+	}
+
+	/** Sends each remote player their view (and [e] as they may see it), skipping unchanged views. */
+	private fun sendToRemotes(e: GameEvent?) {
+		dirty = false
 		for ((seat, link) in live) {
-			link.send(Wire.encode(WireMessage.Update(game.viewFor(seat, names), e?.let { game.eventFor(it, seat) })))
+			val v = game.viewFor(seat, names)
+			val ev = e?.let { game.eventFor(it, seat) }
+			// The clock ticks down on the client, so its exact value is not a change.
+			if (ev == null && sent[seat]?.copy(clockLeftMs = v.clockLeftMs) == v) continue
+			sent[seat] = v
+			link.send(Wire.encode(WireMessage.Update(v, ev)))
 		}
 	}
 

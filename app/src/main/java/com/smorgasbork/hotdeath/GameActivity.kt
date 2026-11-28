@@ -13,6 +13,8 @@ import android.view.View
 import android.view.Window
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.GridView
 import android.widget.ImageView
 import android.widget.RelativeLayout
@@ -83,6 +85,7 @@ class GameActivity : AppCompatActivity() {
 	private var dlgCardHelp: Dialog? = null
 	private var promptDialog: Dialog? = null
 	private var promptShown: Prompt? = null
+	private var replayDialog: Dialog? = null
 
 	private val hideMessage = Runnable { message.visibility = View.INVISIBLE }
 
@@ -119,6 +122,7 @@ class GameActivity : AppCompatActivity() {
 		session.onStatus = ::onStatus
 		syncControls()
 		syncClock()
+		if (view?.gameOver == true) offerReplay()
 		table.requestFocus()
 
 		onBackPressedDispatcher.addCallback(this) { confirmLeave() }
@@ -147,6 +151,7 @@ class GameActivity : AppCompatActivity() {
 			clock.removeCallbacks(tickClock)
 		}
 		promptDialog?.dismiss()
+		replayDialog?.dismiss()
 		dlgCardHelp?.dismiss()
 		dlgCardCatalog?.dismiss()
 		super.onDestroy()
@@ -164,7 +169,10 @@ class GameActivity : AppCompatActivity() {
 		}
 		syncControls()
 		syncClock()
-		if (v.gameOver) Rejoin.clear(this)
+		if (v.gameOver) {
+			Rejoin.clear(this)
+			offerReplay()
+		}
 	}
 
 	private fun buzzFor(m: GameMessage, me: Seat) {
@@ -452,6 +460,48 @@ class GameActivity : AppCompatActivity() {
 			.setTitle(R.string.history_title)
 			.setView(android.widget.ScrollView(this).apply { addView(list) })
 			.setPositiveButton(android.R.string.ok, null)
+			.show()
+	}
+
+	/** Once a game is over, asks whether to keep its replay, and under what name. */
+	private fun offerReplay() {
+		val rec = vm.replay ?: return
+		if (vm.replayDecided || replayDialog != null) return
+		val default = getString(R.string.replay_default_name,
+			java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date()))
+		val input = EditText(this).apply {
+			setText(default)
+			setHint(R.string.replay_name_hint)
+			isSingleLine = true
+			selectAll()
+		}
+		val box = FrameLayout(this).apply {
+			val pad = dpToPx(20)
+			setPadding(pad, 0, pad, 0)
+			addView(input)
+		}
+		replayDialog = AlertDialog.Builder(this)
+			.setTitle(R.string.replay_save_title)
+			.setMessage(R.string.replay_save_message)
+			.setView(box)
+			.setCancelable(false)
+			.setPositiveButton(R.string.replay_save) { _, _ ->
+				vm.replayDecided = true
+				val name = input.text.toString().trim().ifEmpty { default }
+				val store = vm.replays
+				val app = applicationContext
+				rec.finish {
+					store.saveCurrent(rec.multiplayer, name) { ok ->
+						Toast.makeText(app, if (ok) R.string.replay_saved else R.string.replay_save_failed, Toast.LENGTH_SHORT).show()
+					}
+				}
+			}
+			.setNegativeButton(R.string.replay_discard) { _, _ ->
+				vm.replayDecided = true
+				val store = vm.replays
+				rec.finish { store.discardCurrent(rec.multiplayer) }
+			}
+			.setOnDismissListener { replayDialog = null }
 			.show()
 	}
 

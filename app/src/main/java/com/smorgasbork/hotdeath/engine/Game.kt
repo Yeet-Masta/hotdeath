@@ -15,6 +15,10 @@ import kotlin.random.Random
  * tap) suspends instead of blocking, so the UI can read game state directly
  * from the same thread without locks. The engine never touches Android
  * classes; it reports what happened through [listener].
+ *
+ * The rules are split by topic into extensions on this class: which cards
+ * may be played (PlayRules.kt), what special cards do (SpecialCards.kt),
+ * settling attacks (Penalties.kt) and saving the state (GameSnapshot.kt).
  */
 class Game private constructor(
 	val config: GameConfig,
@@ -50,22 +54,22 @@ class Game private constructor(
 	val penalty = Penalty()
 
 	var currPlayer: Player? = null
-		private set
+		internal set
 	var dealer: Player? = null
 		private set
-	private var nextPlayerPreset: Player? = null
+	internal var nextPlayerPreset: Player? = null
 	private var numCardsToDeal = 0
 
 	var lastPlayedCard: Card? = null
-		private set
-	private var prevCard: Card? = null
+		internal set
+	internal var prevCard: Card? = null
 
 	var direction: Direction = Direction.NONE
-		private set
+		internal set
 	var currColor: CardColor? = null
-		private set
-	private var cardsPlayed = 0
-	private var forceDrawing = false
+		internal set
+	internal var cardsPlayed = 0
+	internal var forceDrawing = false
 
 	// ── round / UI state ──────────────────────────────────────────────────────
 
@@ -114,7 +118,7 @@ class Game private constructor(
 	private var nextRoundSignal: CompletableDeferred<Unit>? = null
 	private var resuming = false
 
-	private val cp: Player get() = currPlayer!!
+	internal val cp: Player get() = currPlayer!!
 
 	val activePlayerCount: Int get() = players.count { it.active }
 	val roundIsActive: Boolean get() = !waitingToStartRound && !gameOver
@@ -442,7 +446,7 @@ class Game private constructor(
 		return p
 	}
 
-	private suspend fun nextPlayer(): Player {
+	internal suspend fun nextPlayer(): Player {
 		var dir = direction
 		cp.resetLastDrawn()
 
@@ -463,497 +467,10 @@ class Game private constructor(
 	}
 
 	// =========================================================================
-	// Card checking
-	// =========================================================================
-
-	fun checkCard(h: Hand, c: Card): Boolean = evaluate(h, c) != PlayCheck.INVALID
-
-	fun hasValidCards(h: Hand): Boolean = h.cards.any { checkCard(h, it) }
-
-	/** Whether `c` may be played from `h` right now, and whether it defends against an attack. */
-	fun evaluate(h: Hand, c: Card): PlayCheck {
-		if (c !in h) return PlayCheck.INVALID
-		val curr = lastPlayedCard ?: return PlayCheck.INVALID
-
-		if (penalty.isActive) return evaluateUnderPenalty(c, curr)
-
-		val currVal = curr.value
-		val checkVal = c.value
-
-		// 69 interplay: 6↔9 if the player holds the 69 card
-		if ((checkVal == CardValue.SIX && currVal == CardValue.NINE) || (checkVal == CardValue.NINE && currVal == CardValue.SIX)) {
-			if (h.has(CardType.YELLOW_69)) return PlayCheck.VALID
-		}
-
-		if (c.type == CardType.YELLOW_0_SHITTER) {
-			return if (curr.type == CardType.RED_0_HD || curr.type == CardType.RED_5_MAGIC || h.size == 1)
-				PlayCheck.VALID else PlayCheck.INVALID
-		}
-
-		val sixOrNine = setOf(CardValue.SIX, CardValue.NINE)
-		if (curr.type == CardType.YELLOW_69 && checkVal in sixOrNine) return PlayCheck.VALID
-		if (c.type == CardType.YELLOW_69 && currVal in sixOrNine) return PlayCheck.VALID
-		if (c.type == CardType.RED_5_MAGIC) return PlayCheck.VALID
-
-		// Variants play on each other: Draw/Spreader, Skip/Double Skip,
-		// and every Reverse variant (Reverse, Skip-Reverse, Backstab, Swap).
-		if (currVal.isDrawFamily && checkVal.isDrawFamily) return PlayCheck.VALID
-		if (currVal.isSkipFamily && checkVal.isSkipFamily) return PlayCheck.VALID
-		if (currVal.isReverseFamily && checkVal.isReverseFamily) return PlayCheck.VALID
-		// Clone can be played on anything
-		if (checkVal == CardValue.CLONE) return PlayCheck.VALID
-
-		if (standardRules && h.hasColorMatch(currColor) && checkVal == CardValue.WILD_DRAW) return PlayCheck.INVALID
-
-		return if (c.color == currColor || c.color == CardColor.WILD || currColor == CardColor.WILD || checkVal == currVal)
-			PlayCheck.VALID else PlayCheck.INVALID
-	}
-
-	private fun evaluateUnderPenalty(c: Card, curr: Card): PlayCheck {
-		// AIDS cannot be defended against.
-		if (curr.type == CardType.GREEN_3_AIDS) return PlayCheck.INVALID
-		val orig = penalty.origCard ?: return PlayCheck.INVALID
-
-		// Holy Defender, Fuck You, and AIDS can defend against most attacks.
-		val isDefender = c.type == CardType.BLUE_0_FUCK_YOU || c.type == CardType.RED_0_HD || c.type == CardType.GREEN_3_AIDS
-		val origIsAttack = (orig.value == CardValue.WILD_DRAW && orig.type != CardType.WILD_HOS)
-				|| orig.type == CardType.GREEN_0_QUITTER
-				|| orig.type == CardType.RED_2_GLASNOST
-		if (isDefender && origIsAttack) return PlayCheck.DEFENDER
-
-		// Stack wild-draws (except on HOS / Mystery).
-		if (!standardRules
-			&& penalty.secondaryVictim == null
-			&& orig.value == CardValue.WILD_DRAW
-			&& orig.type != CardType.WILD_HOS
-			&& orig.type != CardType.WILD_MYSTERY
-			&& c.value == CardValue.WILD_DRAW
-			&& c.type != CardType.WILD_MYSTERY) {
-			return PlayCheck.DEFENDER
-		}
-
-		// Magic 5 defends specifically against Hot Death.
-		return if (c.type == CardType.RED_5_MAGIC && penalty.hasHotDeath && curr.type != CardType.WILD_HOS)
-			PlayCheck.DEFENDER else PlayCheck.INVALID
-	}
-
-	// =========================================================================
-	// Special card handling
-	// =========================================================================
-
-	/** @param virtualPlayer true for the first card flipped onto the discard pile after dealing. */
-	private suspend fun handleSpecialCards(virtualPlayer: Boolean) {
-		if (currColor == CardColor.WILD && !virtualPlayer) {
-			currColor = cp.controller.chooseColor(this, cp)
-			logger("${cp.seat} chose $currColor")
-			announceIndicator(direction, currColor)
-		}
-
-		val curr = lastPlayedCard!!
-		nextPlayerPreset = null
-
-		when (curr.value) {
-			CardValue.REVERSE -> {
-				if (activePlayerCount == 2) currPlayer = nextPlayer()
-				return
-			}
-			CardValue.REVERSE_SKIP -> {
-				if (virtualPlayer) waitABit(2)
-				currPlayer = nextPlayer()
-				return
-			}
-			// Backstab: the player BEFORE the current one draws 2, then reverse
-			CardValue.REVERSE_BACKSTAB -> {
-				if (virtualPlayer) waitABit(2)
-				val prev = getPlayerBefore(cp)
-				if (prev !== currPlayer) forceDraw(prev, 2)
-				changeDirection()
-				if (activePlayerCount == 2) currPlayer = nextPlayer()
-				return
-			}
-			// Swap: swap hands with the player before you, then reverse
-			CardValue.REVERSE_SWAP -> {
-				if (virtualPlayer) waitABit(2)
-				val prev = getPlayerBefore(cp)
-				if (prev !== currPlayer) {
-					swapHands(cp, prev)
-					message(GameMessage.Swap(cp.seat, prev.seat))
-				}
-				changeDirection()
-				if (activePlayerCount == 2) currPlayer = nextPlayer()
-				return
-			}
-			CardValue.SKIP, CardValue.SKIP_DOUBLE -> {
-				if (virtualPlayer) waitABit(2)
-				currPlayer = nextPlayer()
-				if (curr.value == CardValue.SKIP_DOUBLE && activePlayerCount > 2) currPlayer = nextPlayer()
-				return
-			}
-			CardValue.DRAW -> {
-				if (virtualPlayer) waitABit(2) else currPlayer = nextPlayer()
-				forceDraw(cp, 2)
-				if (virtualPlayer) currPlayer = nextPlayer()
-				return
-			}
-			CardValue.DRAW_SPREAD -> {
-				handleSpreader(virtualPlayer)
-				return
-			}
-			else -> {}
-		}
-
-		handleWildCards(curr, virtualPlayer)
-		handleOtherSpecialCards(curr, virtualPlayer)
-	}
-
-	private suspend fun handleSpreader(virtualPlayer: Boolean) {
-		var everyone = virtualPlayer
-		for (p in players) {
-			if (p !== currPlayer && p.active && checkForShield(p.hand)) {
-				nextPlayerPreset = p
-				message(GameMessage.HasBlueShield(p.seat))
-				currPlayer = nextPlayer()
-				everyone = false
-				break
-			}
-		}
-		if (everyone) {
-			waitABit(2)
-			forceDraw(cp, 2)
-		}
-		for (i in 1 until activePlayerCount) {
-			currPlayer = nextPlayer()
-			forceDraw(cp, 2)
-		}
-		if (everyone) currPlayer = nextPlayer()
-	}
-
-	private fun handleWildCards(curr: Card, virtualPlayer: Boolean) {
-		val generator = if (virtualPlayer) null else currPlayer
-		when (curr.type) {
-			CardType.WILD_DRAW_FOUR, CardType.WILD_HOS -> {
-				penalty.addCards(curr, 4, generator, if (virtualPlayer) currPlayer else getNextPlayer())
-				changed()
-			}
-			CardType.WILD_HD -> {
-				penalty.addCards(curr, 8, generator, if (virtualPlayer) currPlayer else getNextPlayer())
-				changed()
-			}
-			CardType.WILD_MYSTERY -> if (!virtualPlayer) handleMysteryDraw()
-			else -> {}
-		}
-	}
-
-	/** Double Barrel skips one player; separate because it moves the turn first. */
-	private suspend fun handleDoubleBarrel(curr: Card, virtualPlayer: Boolean) {
-		val origin = currPlayer
-		if (activePlayerCount > 2) currPlayer = nextPlayer()
-		penalty.addCards(curr, 4,
-			if (virtualPlayer) null else origin,
-			if (virtualPlayer) currPlayer else getNextPlayer())
-		changed()
-	}
-
-	private fun handleMysteryDraw() {
-		val prev = prevCard ?: return
-		val prevNum = prev.value.number
-		if (prev.type == CardType.YELLOW_69) {
-			penalty.addCards(lastPlayedCard, 69, currPlayer, getNextPlayer())
-		} else if (prevNum != null && prevNum in 1..9) {
-			penalty.addCards(lastPlayedCard, prevNum, currPlayer, getNextPlayer())
-		}
-		changed()
-	}
-
-	private suspend fun handleOtherSpecialCards(curr: Card, virtualPlayer: Boolean) {
-		when (curr.type) {
-			CardType.WILD_DB -> handleDoubleBarrel(curr, virtualPlayer)
-
-			CardType.RED_0_HD -> {
-				if (penalty.victim === currPlayer) {
-					penalty.generatingPlayer = currPlayer
-					penalty.victim = getNextPlayer()
-					message(GameMessage.HolyDefender(penalty.victim!!.seat))
-				}
-			}
-
-			CardType.RED_2_GLASNOST -> {
-				if (cp.hand.isEmpty) return
-				val victim = player(cp.controller.chooseVictim(this, cp, VictimReason.GLASNOST))
-				penalty.setFaceup(curr, if (virtualPlayer) null else currPlayer, victim)
-				nextPlayerPreset = victim
-				changed()
-			}
-
-			CardType.RED_5_MAGIC -> {
-				if (penalty.victim === currPlayer && penalty.hasHotDeath) {
-					penalty.removeHotDeath()
-					message(GameMessage.Magic5)
-				}
-			}
-
-			CardType.GREEN_0_QUITTER -> {
-				if (cp.hand.isEmpty) return
-				if (activePlayerCount > 2) {
-					if (virtualPlayer) penalty.setEject(curr, null, currPlayer)
-					else penalty.setEject(curr, currPlayer, getNextPlayer())
-					changed()
-				}
-			}
-
-			CardType.GREEN_3_AIDS -> {
-				if (penalty.victim === currPlayer) {
-					val g = penalty.generatingPlayer
-					penalty.victim = g
-					penalty.generatingPlayer = currPlayer
-					penalty.secondaryVictim = currPlayer
-					nextPlayerPreset = g
-				}
-			}
-
-			CardType.BLUE_0_FUCK_YOU -> handleFuckYou()
-
-			CardType.YELLOW_1_MAD -> {
-				if (cp.hand.isEmpty) return
-				if (activePlayerCount > 3) {
-					val victim = player(cp.controller.chooseVictim(this, cp, VictimReason.MAD))
-					penalty.setEject(curr, currPlayer, victim)
-					penalty.secondaryVictim = currPlayer
-					changed()
-				}
-			}
-
-			// Clone: repeat the effect of the previous card onto the next player.
-			CardType.GREEN_2_CLONE, CardType.YELLOW_2_CLONE -> {
-				if (!virtualPlayer && prevCard != null) handleClone()
-			}
-
-			// Ping: chosen player draws exactly 1 card. Unblockable.
-			CardType.BLUE_1_PING -> {
-				if (!virtualPlayer) ping()
-			}
-
-			else -> {}
-		}
-	}
-
-	private suspend fun ping() {
-		val from = cp
-		val victim = player(from.controller.chooseVictim(this, from, VictimReason.PING))
-		message(GameMessage.Ping(from.seat, victim.seat))
-		// Bypasses all shields and modifiers per rules.
-		val drawn = drawFromPile()
-		if (drawn != null) {
-			victim.hand.add(drawn)
-			emit(GameEvent.CardDrawn(drawn, victim.seat, victim.hand.isVisible(drawn), animMs()))
-			waitABit(15)
-		}
-		waitABit(2)
-	}
-
-	/** Swap the held cards of two players. Table cards are not swapped, per rules. */
-	private fun swapHands(a: Player, b: Player) {
-		val cardsA = a.hand.heldCards.toList()
-		val cardsB = b.hand.heldCards.toList()
-		for (c in cardsA) a.hand.remove(c)
-		for (c in cardsB) b.hand.remove(c)
-		for (c in cardsB) a.hand.add(c)
-		for (c in cardsA) b.hand.add(c)
-		changed()
-	}
-
-	/**
-	 * Clone effect: re-apply the previous card's effect, aimed at the next player.
-	 *
-	 * Not cloneable (no effect): Clone itself (no chains), AIDS, the 69,
-	 * Blue Shield, Magic 5 and plain number cards.
-	 */
-	private suspend fun handleClone() {
-		val prev = prevCard ?: return
-		val prevVal = prev.value
-		if (prevVal == CardValue.CLONE) return
-
-		message(GameMessage.Clone(prev.type))
-
-		when {
-			prevVal == CardValue.WILD_DRAW -> {
-				if (prev.type == CardType.WILD_MYSTERY) {
-					handleMysteryDraw()
-				} else {
-					val amt = if (prev.type == CardType.WILD_HD) 8 else 4
-					penalty.addCards(prev, amt, currPlayer, getNextPlayer())
-					changed()
-				}
-			}
-			prevVal == CardValue.DRAW -> {
-				penalty.addCards(prev, 2, currPlayer, getNextPlayer())
-				changed()
-			}
-			prevVal == CardValue.DRAW_SPREAD -> handleSpreader(false)
-			prevVal.isSkipFamily || prevVal == CardValue.REVERSE_SKIP -> {
-				currPlayer = nextPlayer()
-				if (prevVal == CardValue.SKIP_DOUBLE && activePlayerCount > 2) currPlayer = nextPlayer()
-			}
-			prevVal == CardValue.REVERSE || prevVal == CardValue.REVERSE_BACKSTAB || prevVal == CardValue.REVERSE_SWAP -> {
-				changeDirection()
-				val before = getPlayerBefore(cp)
-				if (prevVal == CardValue.REVERSE_BACKSTAB && before !== currPlayer) forceDraw(before, 2)
-				if (prevVal == CardValue.REVERSE_SWAP && before !== currPlayer) {
-					swapHands(cp, before)
-					message(GameMessage.Swap(cp.seat, before.seat))
-				}
-				if (activePlayerCount == 2) currPlayer = nextPlayer()
-			}
-			prev.type == CardType.RED_2_GLASNOST -> {
-				if (cp.hand.isEmpty) return
-				val victim = player(cp.controller.chooseVictim(this, cp, VictimReason.GLASNOST))
-				penalty.setFaceup(prev, currPlayer, victim)
-				nextPlayerPreset = victim
-				changed()
-			}
-			prev.type == CardType.GREEN_0_QUITTER -> {
-				if (activePlayerCount > 2) {
-					penalty.setEject(prev, currPlayer, getNextPlayer())
-					changed()
-				}
-			}
-			prev.type == CardType.YELLOW_1_MAD -> {
-				if (cp.hand.isEmpty) return
-				if (activePlayerCount > 3) {
-					val victim = player(cp.controller.chooseVictim(this, cp, VictimReason.MAD))
-					penalty.setEject(prev, currPlayer, victim)
-					penalty.secondaryVictim = currPlayer
-					changed()
-				}
-			}
-			prev.type == CardType.RED_0_HD -> {
-				if (penalty.isActive && penalty.victim === currPlayer) {
-					penalty.generatingPlayer = currPlayer
-					penalty.victim = getNextPlayer()
-					message(GameMessage.HolyDefender(penalty.victim!!.seat))
-				}
-			}
-			prev.type == CardType.BLUE_0_FUCK_YOU -> {
-				if (penalty.isActive && penalty.victim === currPlayer) {
-					val g = penalty.generatingPlayer ?: getNextPlayer()
-					penalty.victim = g
-					penalty.generatingPlayer = currPlayer
-					message(GameMessage.SendingPenalty(g.seat))
-				}
-			}
-			prev.type == CardType.BLUE_1_PING -> {
-				if (cp.hand.isEmpty) return
-				ping()
-			}
-		}
-	}
-
-	private suspend fun handleFuckYou() {
-		if (penalty.victim !== currPlayer) return
-		val g = penalty.generatingPlayer ?: getNextPlayer()
-		penalty.victim = g
-		penalty.generatingPlayer = currPlayer
-
-		val origType = penalty.origCard?.type
-		if (origType == CardType.WILD_DB && activePlayerCount > 2 && g !== getNextPlayer()) {
-			currPlayer = nextPlayer()
-		} else if (origType == CardType.RED_2_GLASNOST) {
-			nextPlayerPreset = g
-			currPlayer = nextPlayer()
-		}
-		message(GameMessage.SendingPenalty(g.seat))
-	}
-
-	// =========================================================================
-	// Penalty assessment
-	// =========================================================================
-
-	private suspend fun assessPenalty() {
-		if (!penalty.isActive) return
-		val victim = penalty.victim
-		val victim2 = penalty.secondaryVictim
-		if (victim == null && victim2 == null) return
-
-		when (penalty.type) {
-			PenaltyType.CARD -> assessCardPenalty(victim, victim2)
-			PenaltyType.FACEUP -> assessFaceUpPenalty(victim, victim2)
-			PenaltyType.EJECT -> assessEjectPenalty(victim, victim2)
-			PenaltyType.NONE -> {}
-		}
-		penalty.reset()
-		changed()
-	}
-
-	private suspend fun assessCardPenalty(victim: Player?, victim2: Player?) {
-		var numCards = penalty.numCards
-		if (victim2 != null) numCards = (numCards + 1) / 2
-		val reason = penalty.origCard?.type
-
-		if (victim != null) {
-			message(GameMessage.TakesPenalty(victim.seat, numCards, reason))
-			forceDraw(victim, numCards)
-		} else {
-			waitABit(2)
-		}
-
-		if (victim2 != null) {
-			if (currPlayer !== victim2) {
-				nextPlayerPreset = victim2
-				currPlayer = nextPlayer()
-			}
-			val numCards2 = penalty.numCards / 2
-			message(GameMessage.TakesPenalty(victim2.seat, numCards2, reason))
-			forceDraw(victim2, numCards2)
-		}
-	}
-
-	private suspend fun assessFaceUpPenalty(victim: Player?, victim2: Player?) {
-		if (victim != null) {
-			placeOnTable(victim)
-			if (players.any { it.isHuman }) message(GameMessage.FaceUp(victim.seat))
-		}
-		if (victim2 != null) {
-			if (currPlayer !== victim2) {
-				nextPlayerPreset = victim2
-				currPlayer = nextPlayer()
-			}
-			placeOnTable(victim2)
-			if (players.any { it.isHuman }) message(GameMessage.FaceUp(victim2.seat))
-		} else {
-			nextPlayerPreset = penalty.generatingPlayer ?: dealer
-			currPlayer = nextPlayer()
-		}
-	}
-
-	private suspend fun assessEjectPenalty(victim: Player?, victim2: Player?) {
-		if (victim != null) {
-			message(GameMessage.EjectedBy(victim.seat, penalty.generatingPlayer?.seat))
-			ejectPlayer(victim)
-		}
-		if (victim2 != null) ejectPlayer(victim2)
-
-		if (activePlayerCount == 1) {
-			penalty.reset()
-			val last = players.first { it.active }
-			last.hand.clear()
-			finishRound(last)
-		}
-	}
-
-	private suspend fun ejectPlayer(p: Player) {
-		nextPlayerPreset = p
-		currPlayer = nextPlayer()
-		p.active = false
-		message(GameMessage.Ejected(p.seat))
-		if (p.isHuman && !anyHumanActive) setShowFastForward(true)
-		changed()
-	}
-
-	// =========================================================================
 	// Round finish / scoring
 	// =========================================================================
 
-	private suspend fun finishRound(winner: Player) {
+	internal suspend fun finishRound(winner: Player) {
 		fastForward = false
 		setShowFastForward(false)
 		setShowMenu(false)
@@ -1004,7 +521,7 @@ class Game private constructor(
 
 	private suspend fun revealHand(p: Player) = animateFlips(p.hand.revealAll())
 
-	private suspend fun placeOnTable(p: Player) = animateFlips(p.hand.moveAllToTable())
+	internal suspend fun placeOnTable(p: Player) = animateFlips(p.hand.moveAllToTable())
 
 	private suspend fun animateFlips(cards: List<Card>) {
 		cards.forEachIndexed { i, c ->
@@ -1017,7 +534,7 @@ class Game private constructor(
 	// Draw pile
 	// =========================================================================
 
-	private fun drawFromPile(): Card? {
+	internal fun drawFromPile(): Card? {
 		if (drawPile.isEmpty) {
 			return if (rolloverDiscardPile() > 0) drawPile.draw() else null
 		}
@@ -1028,7 +545,7 @@ class Game private constructor(
 		return c
 	}
 
-	private fun rolloverDiscardPile(notify: Boolean = true): Int {
+	internal fun rolloverDiscardPile(notify: Boolean = true): Int {
 		val numPlayed = discardPile.size
 		if (numPlayed > 1) {
 			val topCard = discardPile.draw()!!
@@ -1044,47 +561,6 @@ class Game private constructor(
 			message(GameMessage.DiscardEmpty)
 		}
 		return 0
-	}
-
-	/** Makes `p` draw `n` cards as a penalty (Luck of the Irish saves one). */
-	private suspend fun forceDraw(p: Player, n: Int) {
-		var numCards = n
-		if (numCards <= 0) return
-
-		val irish = p.hand.cards.firstOrNull { it.type == CardType.GREEN_4_IRISH }
-		if (irish != null) {
-			numCards--
-			p.hand.reveal(irish)
-			message(GameMessage.LuckOfIrish)
-		}
-
-		message(GameMessage.Drawing(p.seat, numCards))
-		logger("${p.seat} draws $numCards")
-
-		if (numCards > drawPile.size) rolloverDiscardPile()
-
-		forceDrawing = true
-		var notEnough = false
-		for (i in 0 until numCards) {
-			val c = drawFromPile()
-			if (c == null) {
-				notEnough = true
-				break
-			}
-			p.hand.add(c)
-			emit(GameEvent.CardDrawn(c, p.seat, p.hand.isVisible(c), animMs()))
-			waitABit(15)
-		}
-		waitABit(2)
-		forceDrawing = false
-
-		if (notEnough) message(GameMessage.DiscardEmpty)
-	}
-
-	private fun checkForShield(h: Hand): Boolean {
-		val shield = h.cards.firstOrNull { it.type == CardType.BLUE_2_SHIELD } ?: return false
-		h.reveal(shield)
-		return true
 	}
 
 	// =========================================================================
@@ -1104,7 +580,7 @@ class Game private constructor(
 		}
 	}
 
-	private fun animMs(): Long = if (pacing) delayMs() / 4 else 0
+	internal fun animMs(): Long = if (pacing) delayMs() / 4 else 0
 
 	internal suspend fun waitABit(div: Int = 1) {
 		if (!pacing) return
@@ -1169,18 +645,6 @@ class Game private constructor(
 		if (!p.isHuman || !roundIsActive || !h.awaitingTurn || c !in p.hand) return
 		if (checkCard(p.hand, c)) h.submitTurn(TurnAction.Play(c))
 		else message(GameMessage.CardNoGood(seat, whyInvalid(p.hand, c)))
-	}
-
-	/** Why [c] cannot be played from [h] now (assumes [checkCard] said no). */
-	fun whyInvalid(h: Hand, c: Card): NoGoodReason {
-		val curr = lastPlayedCard
-		if (penalty.isActive) {
-			return if (curr?.type == CardType.GREEN_3_AIDS) NoGoodReason.Aids
-			else NoGoodReason.UnderAttack(penalty.numCards)
-		}
-		if (c.type == CardType.YELLOW_0_SHITTER) return NoGoodReason.Shitter
-		if (standardRules && c.value == CardValue.WILD_DRAW && h.hasColorMatch(currColor)) return NoGoodReason.HoldsColor(currColor)
-		return NoGoodReason.NoMatch(currColor, curr?.type)
 	}
 
 	/** Answers the open prompt, if it belongs to [seat]. */
@@ -1261,7 +725,7 @@ class Game private constructor(
 		announceIndicator(direction, currColor)
 	}
 
-	private suspend fun announceIndicator(dir: Direction, color: CardColor?) {
+	internal suspend fun announceIndicator(dir: Direction, color: CardColor?) {
 		if (dir == indicatorDirection && color == indicatorColor) return
 		indicatorDirection = dir
 		indicatorColor = color
@@ -1269,7 +733,7 @@ class Game private constructor(
 		waitABit(2)
 	}
 
-	private fun changeDirection() {
+	internal fun changeDirection() {
 		direction = direction.reversed()
 		logger("direction change → $direction")
 	}
@@ -1279,7 +743,7 @@ class Game private constructor(
 		changed()
 	}
 
-	private fun setShowFastForward(show: Boolean) {
+	internal fun setShowFastForward(show: Boolean) {
 		showFastForwardButton = show
 		changed()
 	}
@@ -1289,58 +753,15 @@ class Game private constructor(
 		changed()
 	}
 
-	private fun emit(e: GameEvent) {
+	internal fun emit(e: GameEvent) {
 		listener?.onEvent(e)
 	}
 
-	private fun changed() = emit(GameEvent.StateChanged)
+	internal fun changed() = emit(GameEvent.StateChanged)
 
-	private fun message(m: GameMessage) {
+	internal fun message(m: GameMessage) {
 		if (!fastForward) emit(GameEvent.Message(m))
 	}
-
-	// =========================================================================
-	// Save / restore
-	// =========================================================================
-
-	private fun capture(): GameSnapshot = GameSnapshot(
-		deckType = deckType,
-		drawPile = drawPile.asList.map { it.deckIndex },
-		discardPile = discardPile.asList.map { it.deckIndex },
-		currColor = currColor?.id ?: 0,
-		direction = direction.id,
-		cardsPlayed = cardsPlayed,
-		roundComplete = roundComplete,
-		currCard = lastPlayedCard?.deckIndex ?: -1,
-		prevCard = prevCard?.deckIndex ?: -1,
-		currPlayer = currPlayer?.seat?.number ?: 0,
-		dealer = dealer?.seat?.number ?: 0,
-		nextPlayerPreset = nextPlayerPreset?.seat?.number ?: 0,
-		players = players.map { p ->
-			PlayerSnapshot(
-				active = p.active,
-				totalScore = p.totalScore,
-				lastScore = p.lastScore,
-				hasTriedDrawing = p.hasTriedDrawing,
-				lastDrawn = p.lastDrawn?.deckIndex ?: -1,
-				virusPenalty = p.virusPenalty,
-				lastVirusPenalty = p.lastVirusPenalty,
-				tableCards = p.hand.tableCards.map { it.deckIndex },
-				heldCards = p.hand.heldCards.map { it.deckIndex },
-				revealed = p.hand.revealedCards.map { it.deckIndex },
-				faceUp = p.hand.faceUp,
-			)
-		},
-		penalty = PenaltySnapshot(
-			type = penalty.type.id,
-			numCards = penalty.numCards,
-			hasHotDeath = penalty.hasHotDeath,
-			generatingPlayer = penalty.generatingPlayer?.seat?.number ?: 0,
-			victim = penalty.victim?.seat?.number ?: 0,
-			secondaryVictim = penalty.secondaryVictim?.seat?.number ?: 0,
-			origCard = penalty.origCard?.deckIndex ?: -1,
-		),
-	)
 
 	companion object {
 		/** Plays in one round after which it is called a stalemate (far more than a real round needs). */
@@ -1395,45 +816,3 @@ class Game private constructor(
 		}
 	}
 }
-
-data class GameSnapshot(
-	val deckType: DeckType,
-	val drawPile: List<Int>,
-	val discardPile: List<Int>,
-	val currColor: Int,
-	val direction: Int,
-	val cardsPlayed: Int,
-	val roundComplete: Boolean,
-	val currCard: Int,
-	val prevCard: Int,
-	val currPlayer: Int,
-	val dealer: Int,
-	val nextPlayerPreset: Int,
-	val players: List<PlayerSnapshot>,
-	val penalty: PenaltySnapshot,
-)
-
-data class PlayerSnapshot(
-	val active: Boolean,
-	val totalScore: Int,
-	val lastScore: Int,
-	val hasTriedDrawing: Boolean,
-	val lastDrawn: Int,
-	val virusPenalty: Int,
-	val lastVirusPenalty: Int,
-	val tableCards: List<Int>,
-	val heldCards: List<Int>,
-	val revealed: List<Int>,
-	/** Null in saves from older versions. */
-	val faceUp: Boolean?,
-)
-
-data class PenaltySnapshot(
-	val type: Int,
-	val numCards: Int,
-	val hasHotDeath: Boolean,
-	val generatingPlayer: Int,
-	val victim: Int,
-	val secondaryVictim: Int,
-	val origCard: Int,
-)

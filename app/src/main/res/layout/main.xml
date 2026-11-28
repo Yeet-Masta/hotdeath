@@ -52,6 +52,15 @@
 			android:background="@null" />
 
 		<ImageButton
+			android:src="@drawable/sel_btn_replays"
+			android:id="@+id/btn_replays"
+			android:contentDescription="@string/lbl_replays"
+			android:layout_width="fill_parent"
+			android:layout_height="wrap_content"
+			android:scaleType="center"
+			android:background="@null" />
+
+		<ImageButton
 			android:src="@drawable/sel_btn_settings"
 			android:id="@+id/btn_settings"
 			android:layout_width="fill_parent"

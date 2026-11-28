@@ -323,4 +323,29 @@
 	<string name="rules_play_title">How to play</string>
 	<string name="rules_cards_title">The cards</string>
 	<string name="rules_cards_intro">Every card in the deck chosen in Settings. Long-press a card in a game to read this again.</string>
+	<!-- replays -->
+	<string name="lbl_replays">REPLAYS</string>
+	<string name="replay_save_title">Save a replay?</string>
+	<string name="replay_save_message">Keep this game to watch again from the main menu. It shows only what you saw.</string>
+	<string name="replay_name_hint">Replay name</string>
+	<string name="replay_default_name">Game of %1$s</string>
+	<string name="replay_save">Save</string>
+	<string name="replay_discard">Don\'t save</string>
+	<string name="replay_saved">Replay saved</string>
+	<string name="replay_save_failed">Could not save the replay</string>
+	<string name="replays_title">Replays</string>
+	<string name="replays_none">No saved replays yet. When a game ends you can save it here.</string>
+	<string name="replay_rename">Rename</string>
+	<string name="replay_delete">Delete</string>
+	<string name="replay_delete_confirm">Delete the replay \"%1$s\"? This can\'t be undone.</string>
+	<string name="replay_unreadable">This replay could not be read.</string>
+	<string name="replay_prev">Previous play</string>
+	<string name="replay_play">Play</string>
+	<string name="replay_pause">Pause</string>
+	<string name="replay_next">Next play</string>
+	<string name="replay_next_round">Next round</string>
+	<string name="replay_speed">%1$dx</string>
+	<string name="replay_show_all">Show all</string>
+	<string name="replay_hide_all">Hide cards</string>
+	<string name="replay_end">End of the replay</string>
 </resources>
