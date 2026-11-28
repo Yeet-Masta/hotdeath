@@ -43,6 +43,15 @@
 			android:background="@null" />
 
 		<ImageButton
+			android:src="@drawable/sel_btn_stats"
+			android:id="@+id/btn_stats"
+			android:contentDescription="@string/lbl_stats"
+			android:layout_width="fill_parent"
+			android:layout_height="wrap_content"
+			android:scaleType="center"
+			android:background="@null" />
+
+		<ImageButton
 			android:src="@drawable/sel_btn_settings"
 			android:id="@+id/btn_settings"
 			android:layout_width="fill_parent"

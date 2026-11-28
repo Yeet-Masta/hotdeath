@@ -369,4 +369,11 @@
 	<string name="rules_group_technical">Technical cards</string>
 	<string name="haptics_title">Vibration</string>
 	<string name="haptics_summary">Buzz on your turn, when you are attacked, and when a card can\'t be played</string>
+	<string name="lbl_stats">Statistics</string>
+	<string name="stats_title">Statistics</string>
+	<string name="stats_body">Normal rounds played: %1$d\nWon: %2$d (%3$d%%)\nElimination rounds played: %4$d\nNot last: %5$d (%6$d%%)\nTimes removed: %7$d\nCards drawn from attacks: %8$d\nJump-ins: %9$d\nUNO catches: %10$d\nCaught without UNO: %11$d</string>
+	<string name="stats_favourite">Favourite card: %1$s (played %2$d times)</string>
+	<string name="stats_favourite_none">Favourite card: none yet</string>
+	<string name="stats_reset">Reset</string>
+	<string name="stats_reset_confirm">Reset all statistics? This can\'t be undone.</string>
 </resources>

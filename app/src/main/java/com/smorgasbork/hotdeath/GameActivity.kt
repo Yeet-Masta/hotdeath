@@ -102,7 +102,7 @@ class GameActivity : AppCompatActivity() {
 		bindMenuButtons()
 
 		table.bind(view, familyFriendly)
-		session.listener = SessionListener(::onUpdate)
+		vm.ui = SessionListener(::onUpdate)
 		session.onStatus = ::onStatus
 		syncControls()
 		table.requestFocus()
@@ -125,7 +125,7 @@ class GameActivity : AppCompatActivity() {
 
 	override fun onDestroy() {
 		if (::table.isInitialized) {
-			session.listener = null
+			vm.ui = null
 			session.onStatus = null
 			message.removeCallbacks(hideMessage)
 		}
