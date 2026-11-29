@@ -7,6 +7,13 @@
 -keep public class * extends android.app.backup.BackupAgentHelper
 -keep public class android.preference.Preference
 
+# Fragments named only in XML (android:fragment on a preference, e.g. the
+# Opponents settings page) are created by class name, so R8 must keep them
+# and their no-argument constructors.
+-keep public class * extends androidx.fragment.app.Fragment {
+    public <init>();
+}
+
 # Keep native method declarations
 -keepclasseswithmembers class * {
     native <methods>;
