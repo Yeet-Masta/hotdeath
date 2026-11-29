@@ -34,7 +34,7 @@ sealed interface WireMessage {
  * ever used as data (names), never interpreted.
  */
 object Wire {
-	const val PROTOCOL = 1
+	const val PROTOCOL = 2
 	/** Longest player name accepted from the network. */
 	const val MAX_NAME = 24
 
@@ -254,6 +254,9 @@ object Wire {
 			is GameMessage.Swap -> put("k", "Swap").put("s", m.a.name).put("s2", m.b.name)
 			is GameMessage.Clone -> put("k", "Clone").put("c", m.card.name)
 			is GameMessage.Ping -> put("k", "Ping").put("s", m.from.name).put("s2", m.to.name)
+			is GameMessage.Attack -> put("k", "Attack").put("s", m.seat.name).put("c", m.card.name).put("n", m.count)
+				.put("s2", m.victim.name).put("st", m.stacked)
+			is GameMessage.MysteryNoNumber -> put("k", "MysteryNoNumber").put("s", m.seat.name)
 		}
 	}
 
@@ -286,6 +289,8 @@ object Wire {
 			"Swap" -> GameMessage.Swap(s(), s2())
 			"Clone" -> GameMessage.Clone(CardType.valueOf(o.getString("c")))
 			"Ping" -> GameMessage.Ping(s(), s2())
+			"Attack" -> GameMessage.Attack(s(), CardType.valueOf(o.getString("c")), n(), s2(), o.optBoolean("st"))
+			"MysteryNoNumber" -> GameMessage.MysteryNoNumber(s())
 			else -> throw IllegalArgumentException("unknown message $k")
 		}
 	}

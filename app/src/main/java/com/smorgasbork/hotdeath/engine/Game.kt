@@ -776,8 +776,10 @@ class Game private constructor(
 		/** Plays in one round after which it is called a stalemate (far more than a real round needs). */
 		const val STALEMATE_PLAYS = 1000
 
-		fun newGame(config: GameConfig, random: Random = Random.Default, pacing: Boolean = true): Game =
-			Game(config, CardDeck(config.deckType), random, pacing)
+		fun newGame(
+			config: GameConfig, random: Random = Random.Default, pacing: Boolean = true,
+			controllerFor: ((Seat) -> PlayerController)? = null,
+		): Game = Game(config, CardDeck(config.deckType), random, pacing, controllerFor)
 
 		/** Rebuilds a game from a snapshot; throws [IllegalArgumentException] if it is unusable. */
 		fun restore(

@@ -238,6 +238,9 @@ class NetworkGameTest {
 			GameMessage.CardNoGood(Seat.WEST, NoGoodReason.NoMatch(null, null)),
 			GameMessage.CardNoGood(Seat.WEST),
 			GameMessage.TimedOut(Seat.EAST),
+			GameMessage.Attack(Seat.NORTH, CardType.WILD_MYSTERY, 7, Seat.EAST, false),
+			GameMessage.Attack(Seat.EAST, CardType.WILD_HD, 12, Seat.SOUTH, true),
+			GameMessage.MysteryNoNumber(Seat.WEST),
 		)
 		for (m in msgs) {
 			val g = Game.newGame(TestConfig(DeckType.STANDARD), Random(1), pacing = false)

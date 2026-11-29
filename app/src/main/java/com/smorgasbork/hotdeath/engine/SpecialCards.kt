@@ -95,11 +95,15 @@ private fun Game.handleWildCards(curr: Card, virtualPlayer: Boolean) {
 	val generator = if (virtualPlayer) null else currPlayer
 	when (curr.type) {
 		CardType.WILD_DRAW_FOUR, CardType.WILD_HOS -> {
+			val stacked = penalty.isActive
 			penalty.addCards(curr, 4, generator, if (virtualPlayer) currPlayer else getNextPlayer())
+			announceAttack(curr, stacked)
 			changed()
 		}
 		CardType.WILD_HD -> {
+			val stacked = penalty.isActive
 			penalty.addCards(curr, 8, generator, if (virtualPlayer) currPlayer else getNextPlayer())
+			announceAttack(curr, stacked)
 			changed()
 		}
 		CardType.WILD_MYSTERY -> if (!virtualPlayer) handleMysteryDraw()
@@ -111,21 +115,39 @@ private fun Game.handleWildCards(curr: Card, virtualPlayer: Boolean) {
 private suspend fun Game.handleDoubleBarrel(curr: Card, virtualPlayer: Boolean) {
 	val origin = currPlayer
 	if (activePlayerCount > 2) currPlayer = nextPlayer()
+	val stacked = penalty.isActive
 	penalty.addCards(curr, 4,
 		if (virtualPlayer) null else origin,
 		if (virtualPlayer) currPlayer else getNextPlayer())
+	announceAttack(curr, stacked)
 	changed()
 }
 
+/** Mystery Draw: the next player draws the number it was played on (69 on the 69); on anything else it is a Wild. */
 private fun Game.handleMysteryDraw() {
 	val prev = prevCard ?: return
 	val prevNum = prev.value.number
-	if (prev.type == CardType.YELLOW_69) {
-		penalty.addCards(lastPlayedCard, 69, currPlayer, getNextPlayer())
-	} else if (prevNum != null && prevNum in 1..9) {
-		penalty.addCards(lastPlayedCard, prevNum, currPlayer, getNextPlayer())
+	val n = when {
+		prev.type == CardType.YELLOW_69 -> 69
+		prevNum != null && prevNum in 1..9 -> prevNum
+		else -> 0
+	}
+	val card = lastPlayedCard
+	if (n > 0 && card != null) {
+		val stacked = penalty.isActive
+		penalty.addCards(card, n, currPlayer, getNextPlayer())
+		announceAttack(card, stacked)
+	} else {
+		currPlayer?.let { message(GameMessage.MysteryNoNumber(it.seat)) }
 	}
 	changed()
+}
+
+/** Tells everyone who threw a draw card, how many cards are now at stake and at whom. */
+private fun Game.announceAttack(card: Card, stacked: Boolean) {
+	val from = penalty.generatingPlayer ?: return
+	val victim = penalty.victim ?: return
+	message(GameMessage.Attack(from.seat, card.type, penalty.numCards, victim.seat, stacked))
 }
 
 private suspend fun Game.handleOtherSpecialCards(curr: Card, virtualPlayer: Boolean) {

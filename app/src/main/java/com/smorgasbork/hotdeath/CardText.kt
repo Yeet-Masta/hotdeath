@@ -208,6 +208,16 @@ object CardText {
 	}
 
 	/** Why a tapped card cannot be played, or the plain message when the reason is unknown. */
+	/** "X threw / stacked <card> - N to Y" for each draw card. */
+	@StringRes
+	private fun attackText(card: CardType, stacked: Boolean): Int = when (card) {
+		CardType.WILD_HD -> if (stacked) R.string.msg_penalty_stacked_wild_hd else R.string.msg_penalty_first_wild_hd
+		CardType.WILD_DB -> if (stacked) R.string.msg_penalty_stacked_wild_db else R.string.msg_penalty_first_wild_db
+		CardType.WILD_HOS -> if (stacked) R.string.msg_penalty_stacked_wild_hos else R.string.msg_penalty_first_wild_hos
+		CardType.WILD_MYSTERY -> if (stacked) R.string.msg_penalty_stacked_wild_mystery else R.string.msg_penalty_first_wild_mystery
+		else -> if (stacked) R.string.msg_penalty_stacked_drawfour else R.string.msg_penalty_first_drawfour
+	}
+
 	private fun noGood(ctx: Context, why: NoGoodReason?, ff: Boolean): String = when (why) {
 		null -> ctx.getString(R.string.msg_card_no_good)
 		NoGoodReason.NotYourTurn -> ctx.getString(R.string.why_not_your_turn)
@@ -253,6 +263,8 @@ object CardText {
 			is GameMessage.Swap -> ctx.getString(R.string.msg_swap, s(m.a), s(m.b))
 			is GameMessage.Clone -> ctx.getString(R.string.msg_clone, cardName(ctx, m.card, ff))
 			is GameMessage.Ping -> ctx.getString(R.string.msg_ping, s(m.from), s(m.to))
+			is GameMessage.Attack -> ctx.getString(attackText(m.card, m.stacked), s(m.seat), m.count, s(m.victim))
+			is GameMessage.MysteryNoNumber -> ctx.getString(R.string.msg_penalty_null_wild_mystery, s(m.seat))
 		}
 	}
 }

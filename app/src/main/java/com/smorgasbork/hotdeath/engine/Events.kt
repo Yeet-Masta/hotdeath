@@ -60,6 +60,10 @@ sealed interface GameMessage {
 	data class Swap(val a: Seat, val b: Seat) : GameMessage
 	data class Clone(val card: CardType) : GameMessage
 	data class Ping(val from: Seat, val to: Seat) : GameMessage
+	/** [seat] threw (or [stacked]) a draw [card]: [count] cards now aimed at [victim]. */
+	data class Attack(val seat: Seat, val card: CardType, val count: Int, val victim: Seat, val stacked: Boolean) : GameMessage
+	/** [seat] threw Mystery Draw on a card without a number: it is just a Wild. */
+	data class MysteryNoNumber(val seat: Seat) : GameMessage
 }
 
 /** A decision the human player must make before the game can continue. */
