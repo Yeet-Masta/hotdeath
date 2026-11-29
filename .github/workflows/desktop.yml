@@ -1,0 +1,54 @@
+name: Desktop (V)
+
+on:
+  push:
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  pull_request:
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+
+env:
+  # V changes quickly; build the exact compiler the game was written against.
+  V_COMMIT: f186a15376de29d563824eaa08c2d475167c0f27
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install graphics headers
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxi-dev libxcursor-dev libgl1-mesa-dev
+      - name: Build V
+        run: |
+          git clone https://github.com/vlang/v "$HOME/vlang"
+          cd "$HOME/vlang" && git checkout "$V_COMMIT" && make
+          echo "$HOME/vlang" >> "$GITHUB_PATH"
+      - name: Test the rules engine
+        run: v test desktop/engine
+      - name: Build
+        run: v -prod -o hotdeath desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hotdeath-linux-x64
+          path: hotdeath
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build V
+        shell: cmd
+        run: |
+          git clone https://github.com/vlang/v %USERPROFILE%\vlang
+          cd /d %USERPROFILE%\vlang
+          git checkout %V_COMMIT%
+          call make.bat -gcc
+          echo %USERPROFILE%\vlang>> %GITHUB_PATH%
+      - name: Test the rules engine
+        run: v -cc gcc test desktop/engine
+      - name: Build
+        run: v -cc gcc -prod -o hotdeath.exe desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hotdeath-windows-x64
+          path: hotdeath.exe
