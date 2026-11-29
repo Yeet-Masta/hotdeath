@@ -1,0 +1,43 @@
+name: Desktop (C++)
+
+on:
+  push:
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  pull_request:
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools and graphics headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-13 ninja-build libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev
+      - name: Configure
+        run: cmake -S desktop -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-13
+      - name: Build
+        run: cmake --build build
+      - name: Test the rules engine
+        run: ctest --test-dir build --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hotdeath-linux-x64
+          path: build/hotdeath
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S desktop -B build -A x64
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Test the rules engine
+        run: ctest --test-dir build -C Release --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hotdeath-windows-x64
+          path: build/Release/hotdeath.exe
