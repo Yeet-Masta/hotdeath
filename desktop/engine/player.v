@@ -1,9 +1,9 @@
 module engine
 
 pub enum ActionKind {
-	play // play a card (on your turn, as an answer to an attack, or as a jump-in)
-	draw // draw one card and end the turn
-	pass // take the attack (answers), or end the turn (after drawing, Apocalypse rules)
+	play   // play a card (on your turn, as an answer to an attack, or as a jump-in)
+	draw   // draw one card and end the turn
+	pass   // take the attack (answers), or end the turn (after drawing, Apocalypse rules)
 	invade // Conquest: invade instead of playing
 	// free actions: do not use the turn
 	call_uno
@@ -18,7 +18,7 @@ pub:
 	kind   ActionKind
 	card   int = -1 // play
 	target int = -1 // invade, accuse
-	about  CardType // ask_prophet
+	about  CardType  // ask_prophet
 	color  CardColor // change_color
 }
 
@@ -77,7 +77,7 @@ pub mut:
 	// Cards in other hands this player has seen (Prophet, Gift).
 	peeked []int
 	// The card drawn this turn (Apocalypse rules let you play it).
-	drawn_this_turn int = -1
+	drawn_this_turn         int = -1
 	asked_prophet_this_turn bool
 
 	// Rounds won (normal mode) and lost (elimination mode).
@@ -147,12 +147,12 @@ fn remove_from(mut a []int, c int) bool {
 
 // Attack kinds.
 pub enum AttackKind {
-	draw // draw `amount` cards (plus any recycle pile)
-	quit // Quitter: removed from the round
+	draw     // draw `amount` cards (plus any recycle pile)
+	quit     // Quitter: removed from the round
 	glasnost // hand laid out face up
-	ping // one card, never changed by anything
-	virus // infected
-	rainbow // Taste the Rainbow: draw until all four colors or a wild
+	ping     // one card, never changed by anything
+	virus    // infected
+	rainbow  // Taste the Rainbow: draw until all four colors or a wild
 }
 
 // StackFamily: Draw Twos on Draw Twos, Draw Fours (and Eights) on Draw Fours.

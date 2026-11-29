@@ -4,79 +4,79 @@ module engine
 pub enum Msg {
 	dealing // seat = dealer, n = cards each
 	tap_draw_pile
-	your_play // seat (private)
-	your_answer // seat (private), card = attack card, n = cards
-	jump_in_now // seat (private), card
-	card_no_good // seat (private)
-	draws_card // seat
-	drawing // seat, n
-	takes_attack // seat, n, card
-	jumped_in // seat, card
-	wrong_jump_in // seat
-	calls_uno // seat
-	caught_no_uno // seat = caught, other = caller
-	false_uno // seat
+	your_play         // seat (private)
+	your_answer       // seat (private), card = attack card, n = cards
+	jump_in_now       // seat (private), card
+	card_no_good      // seat (private)
+	draws_card        // seat
+	drawing           // seat, n
+	takes_attack      // seat, n, card
+	jumped_in         // seat, card
+	wrong_jump_in     // seat
+	calls_uno         // seat
+	caught_no_uno     // seat = caught, other = caller
+	false_uno         // seat
 	cannot_win_no_uno // seat
-	round_winner // seat
-	round_loser // seat (elimination mode)
+	round_winner      // seat
+	round_loser       // seat (elimination mode)
 	round_no_winner
-	player_out // seat (finished, elimination mode)
-	removed // seat, other = by whom (nullable), card = how
-	revived // seat, other = by whom
-	revive_blocked // seat = who blocked, other = target
+	player_out        // seat (finished, elimination mode)
+	removed           // seat, other = by whom (nullable), card = how
+	revived           // seat, other = by whom
+	revive_blocked    // seat = who blocked, other = target
 	shuffling_discard // n
 	discard_empty
-	blocked // seat = blocker, card = blocking card
+	blocked        // seat = blocker, card = blocking card
 	shield_absorbs // seat
-	shield_breaks // seat
-	immune // seat (Yin and Yang)
-	sent_back // seat = new victim
-	redirected // seat = new victim, other = by whom
-	dodged // seat = dodger, other = new victim
-	split // seat = AIDS player, other = partner, n = total
-	magic_5 // seat, n = cards removed
-	stacked // seat, n = total
-	penn_state // seat
-	skipped // seat
-	face_up // seat
-	ping // seat = from, other = to
-	gift // seat = from, other = to
-	gold_coin_up // seat
+	shield_breaks  // seat
+	immune         // seat (Yin and Yang)
+	sent_back      // seat = new victim
+	redirected     // seat = new victim, other = by whom
+	dodged         // seat = dodger, other = new victim
+	split          // seat = AIDS player, other = partner, n = total
+	magic_5        // seat, n = cards removed
+	stacked        // seat, n = total
+	penn_state     // seat
+	skipped        // seat
+	face_up        // seat
+	ping           // seat = from, other = to
+	gift           // seat = from, other = to
+	gold_coin_up   // seat
 	gold_coin_down // seat
-	swap // seat, other
-	clone // card = what was cloned
+	swap           // seat, other
+	clone          // card = what was cloned
 	communism
 	i_dont_like_these // seat
-	chosen_one // seat
+	chosen_one        // seat
 	flood
-	field_active // seat (-1 = neutral), card
+	field_active  // seat (-1 = neutral), card
 	field_removed // seat (-1 = neutral), card
-	virus // seat = infected
-	cured // seat
-	death_clock // seat, n = turns left
-	famine_draw // seat, n
-	war_color // seat, card = the card that sets the banned color
-	plague_draw // seat, n
-	plague_over // seat = carrier
-	team_up // seat = keeps hand, other = joins
-	invasion // seat = attacker, other = defender
-	invasion_won // seat = winner, other = loser
+	virus         // seat = infected
+	cured         // seat
+	death_clock   // seat, n = turns left
+	famine_draw   // seat, n
+	war_color     // seat, card = the card that sets the banned color
+	plague_draw   // seat, n
+	plague_over   // seat = carrier
+	team_up       // seat = keeps hand, other = joins
+	invasion      // seat = attacker, other = defender
+	invasion_won  // seat = winner, other = loser
 	invasion_tie
-	conqueror // seat
-	color_change // seat
-	prophet_sees // seat = prophet, other = whose hand
+	conqueror        // seat
+	color_change     // seat
+	prophet_sees     // seat = prophet, other = whose hand
 	prophet_question // seat = asker, other = about, card = what
 	prophet_yes
 	prophet_no
-	accuses // seat = accuser, other = accused
+	accuses          // seat = accuser, other = accused
 	accusation_right // seat = accused
 	accusation_wrong // seat = accuser
-	caught_quitter // seat = holder
-	recycling // seat = who started it
-	recycle_dump // seat, n
+	caught_quitter   // seat = holder
+	recycling        // seat = who started it
+	recycle_dump     // seat, n
 	apocalypse
 	direction // reverse, for announcements
-	plays // seat, card
+	plays     // seat, card
 }
 
 // GameMessage is something the UI should show. `to` >= 0 means only that seat sees it.

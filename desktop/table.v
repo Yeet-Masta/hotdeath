@@ -24,16 +24,16 @@ struct Layout {
 
 fn (app &App) layout() Layout {
 	w, h := app.win_size()
-	mut k := h / 860
-	if k < 0.78 {
-		k = 0.78
+	mut k := h / 700
+	if k < 0.85 {
+		k = 0.85
 	}
-	if k > 1.25 {
-		k = 1.25
+	if k > 1.3 {
+		k = 1.3
 	}
 	cw := 103 * k
 	ch := 160 * k
-	tw := w - side_w
+	tw := if app.side_open { w - side_w } else { w }
 	return Layout{
 		w:       w
 		h:       h
@@ -45,8 +45,8 @@ fn (app &App) layout() Layout {
 		fw:      cw * 0.48
 		fh:      ch * 0.48
 		cx:      tw / 2
-		cy:      h / 2 - 30 * k
-		south_y: h - ch - 14
+		cy:      h / 2 - 20 * k
+		south_y: h - bar_h - ch - 12
 	}
 }
 
@@ -87,11 +87,11 @@ fn (app &App) hand_rects(l Layout, s int, n int) []Rect {
 			total := step * f32(n - 1) + l.sw
 			x0 := (l.tw - total) / 2
 			for i in 0 .. n {
-				out << Rect{x0 + f32(i) * step, 34, l.sw, l.sh, false}
+				out << Rect{x0 + f32(i) * step, bar_h + 30, l.sw, l.sh, false}
 			}
 		}
 		else {
-			top := f32(70)
+			top := f32(bar_h + 60)
 			avail := l.south_y - 40 - top
 			mut step := l.sw * 0.55
 			if n > 1 && step * f32(n - 1) + l.sw > avail {
@@ -115,14 +115,14 @@ fn (app &App) field_rects(l Layout, s int, n int) []Rect {
 	match s {
 		engine.seat_south {
 			x0 := l.cx - 3.2 * l.cw
-			y := l.south_y - l.fh - 46
+			y := l.south_y - l.fh - 72
 			for i in 0 .. n {
 				out << Rect{x0 + f32(i) * gap, y, l.fw, l.fh, false}
 			}
 		}
 		engine.seat_north {
 			x0 := l.cx - 3.2 * l.cw
-			y := 34 + l.sh + 30
+			y := bar_h + 30 + l.sh + 16
 			for i in 0 .. n {
 				out << Rect{x0 + f32(i) * gap, y, l.fw, l.fh, false}
 			}
@@ -181,7 +181,7 @@ fn (app &App) loc_rect(l Layout, loc engine.Loc) Rect {
 		.hand {
 			match loc.seat {
 				engine.seat_south { Rect{l.cx - l.cw / 2, l.south_y, l.cw, l.ch, false} }
-				engine.seat_north { Rect{l.cx - l.sw / 2, 34, l.sw, l.sh, false} }
+				engine.seat_north { Rect{l.cx - l.sw / 2, bar_h + 30, l.sw, l.sh, false} }
 				engine.seat_west { Rect{14, l.cy - l.sw / 2, l.sh, l.sw, true} }
 				else { Rect{l.tw - 14 - l.sh, l.cy - l.sw / 2, l.sh, l.sw, true} }
 			}
@@ -237,13 +237,8 @@ fn (mut app App) draw_table(mut g engine.Game) {
 				dp.w, dp.h)
 		}
 	} else {
-		app.ctx.draw_rounded_rect_empty(dp.x, dp.y, dp.w, dp.h, 8, gg.Color{255, 255, 255, 80})
-	}
-	my_draw := g.deciding == 0 && g.decision == .turn && g.awaiting == .action
-	if my_draw || g.awaiting == .next_round {
-		if app.hovered(dp.x, dp.y, dp.w, dp.h) {
-			app.ctx.draw_rounded_rect_empty(dp.x - 3, dp.y - 3, dp.w + 6, dp.h + 6, 9, gold)
-		}
+		// Empty pile: an outline, like Solitaire's empty stock.
+		app.ctx.draw_rect_empty(dp.x, dp.y, dp.w, dp.h, gg.Color{0, 80, 0, 255})
 	}
 	app.hit(dp.x, dp.y, dp.w, dp.h, 'draw_pile', 0)
 	app.text_center(dp.x + dp.w / 2, dp.y + dp.h + 6, '${g.draw_pile.len}', 14, white,
@@ -251,6 +246,9 @@ fn (mut app App) draw_table(mut g engine.Game) {
 
 	dr := l.discard_rect()
 	top := g.visible_top()
+	if top < 0 {
+		app.ctx.draw_rect_empty(dr.x, dr.y, dr.w, dr.h, gg.Color{0, 80, 0, 255})
+	}
 	if top >= 0 {
 		if g.recycle_piles.len > 0 && g.discard_pile.len > 0 {
 			// The pile under the recycle pile peeks out.
@@ -262,12 +260,12 @@ fn (mut app App) draw_table(mut g engine.Game) {
 	}
 	if g.recycle_piles.len > 0 {
 		n := g.recycle_piles.last().pile.len
-		app.text_center(dr.x + dr.w / 2, dr.y + dr.h + 6, 'Recycle pile: ${n}', 14, gold,
+		app.text_center(dr.x + dr.w / 2, dr.y + dr.h + 6, 'Recycle pile: ${n}', 14, white,
 			true)
 	}
 	// The card that counts for matching when it isn't the pile's top (a field card, a Horseman's Red 4).
 	if g.has_top && (top < 0 || g.deck[top] != g.top_type) && g.round_is_active() {
-		app.text_center(dr.x + dr.w / 2, dr.y - 22, 'Play on: ${g.top_type.name()}', 14,
+		app.text_center(dr.x + dr.w / 2, dr.y - 22, 'Play on: ${g.top_type.name()}', 13,
 			white, true)
 	}
 
@@ -275,10 +273,10 @@ fn (mut app App) draw_table(mut g engine.Game) {
 	if g.show_indicator && g.round_is_active() {
 		ix := l.cx
 		iy := l.cy + l.ch / 2 + 52
-		app.ctx.draw_circle_filled(ix, iy, 22, black)
-		app.ctx.draw_circle_filled(ix, iy, 19, color_of(g.curr_color))
+		app.ctx.draw_rect_filled(ix - 20, iy - 20, 40, 40, color_of(g.curr_color))
+		app.frame(ix - 22, iy - 22, 44, 44, true)
 		arrow := if g.direction == .clockwise { '↻' } else { '↺' }
-		app.text_center(ix, iy - 15, arrow, 26, if g.curr_color == .yellow {
+		app.text_center(ix, iy - 15, arrow, 24, if g.curr_color == .yellow {
 			black
 		} else {
 			white
@@ -315,15 +313,18 @@ fn (mut app App) draw_table(mut g engine.Game) {
 			}
 		}
 		msg := '${what}  →  ${g.seat_name(a.victim)}'
-		tw := app.text_w(msg, 17, true) + 30
-		app.ctx.draw_rounded_rect_filled(l.cx - tw / 2, l.cy - l.ch / 2 - 62, tw, 30, 8,
-			gg.Color{150, 20, 20, 230})
-		app.text_center(l.cx, l.cy - l.ch / 2 - 56, msg, 17, white, true)
+		tw := app.text_w(msg, 14, true) + 24
+		app.bevel(l.cx - tw / 2, l.cy - l.ch / 2 - 58, tw, 26, false)
+		app.text_center(l.cx, l.cy - l.ch / 2 - 53, msg, 14, gg.Color{160, 0, 0, 255},
+			true)
 	}
 
 	app.draw_actions(g, l)
 	app.draw_flies(mut g, l, now)
-	app.draw_sidebar(g, l)
+	if app.side_open {
+		app.draw_sidebar(g, l)
+	}
+	app.draw_bars(g, l)
 
 	// Jump-in window.
 	if w := g.jump_window {
@@ -332,11 +333,13 @@ fn (mut app App) draw_table(mut g engine.Game) {
 			bw := f32(360)
 			bx := l.cx - bw / 2
 			by := l.south_y - 96
-			app.ctx.draw_rounded_rect_filled(bx, by, bw, 44, 10, gg.Color{200, 120, 0, 240})
-			app.text_center(l.cx, by + 5, 'JUMP IN! Click your ${w.on.short_name()}', 17,
-				white, true)
+			app.bevel(bx, by, bw, 46, false)
+			app.text_center(l.cx, by + 6, 'Jump in! Click your ${w.on.short_name()}', 14,
+				black, true)
 			frac := f32(math.max(0, left)) / f32(math.max(1, g.config.jump_in_ms))
-			app.ctx.draw_rect_filled(bx + 10, by + 32, (bw - 20) * frac, 6, white)
+			app.ctx.draw_rect_filled(bx + 10, by + 28, bw - 20, 10, white)
+			app.frame(bx + 10, by + 28, bw - 20, 10, true)
+			app.ctx.draw_rect_filled(bx + 12, by + 30, (bw - 24) * frac, 6, win_navy)
 		}
 	}
 
@@ -382,9 +385,6 @@ fn (mut app App) draw_player(g &engine.Game, l Layout, s int) {
 			}
 			r = Rect{r.x, r.y - lift, r.w, r.h, false}
 			app.card_at(g.deck[c], true, r)
-			if playable {
-				app.ctx.draw_rounded_rect_empty(r.x, r.y, r.w, r.h, 6, gold)
-			}
 			app.hit(r.x, r.y, r.w, r.h + lift, 'play', c)
 		} else {
 			app.card_at(g.deck[c], face, r)
@@ -403,9 +403,6 @@ fn (mut app App) draw_player(g &engine.Game, l Layout, s int) {
 
 	// Name plate.
 	mut label := p.name
-	if p.status == .active {
-		label += '  ·  ${p.hand.len} card' + if p.hand.len == 1 { '' } else { 's' }
-	}
 	mut tags := []string{}
 	match p.status {
 		.finished {
@@ -419,7 +416,7 @@ fn (mut app App) draw_player(g &engine.Game, l Layout, s int) {
 		}
 		.active {}
 	}
-	if p.called_uno && p.hand.len <= 2 && p.status == .active {
+	if p.called_uno && p.hand.len in [1, 2] && p.status == .active && g.round_is_active() {
 		tags << 'UNO!'
 	}
 	if p.death_clock >= 0 {
@@ -444,39 +441,36 @@ fn (mut app App) draw_player(g &engine.Game, l Layout, s int) {
 		label += '  ·  ' + tags.join(' · ')
 	}
 	current := g.curr == s && g.round_is_active()
-	tw := app.text_w(label, 15, true) + 20
+	tw := app.text_w(label, 14, true) + 12
 	mut lx := f32(0)
 	mut ly := f32(0)
 	match s {
 		engine.seat_south {
-			lx = 14
-			ly = l.h - 30
-			if rects.len > 0 && rects[0].x - tw - 10 < 14 {
-				ly = l.south_y - 64
+			lx = 12
+			ly = l.south_y - 24
+			if rects.len > 0 && rects[0].x - tw - 10 < 12 {
+				ly = l.south_y - 46
 			}
 		}
 		engine.seat_north {
 			lx = l.cx - tw / 2
-			ly = 4
+			ly = bar_h + 6
 		}
 		engine.seat_west {
-			lx = 8
-			ly = 40
+			lx = 12
+			ly = bar_h + 34
 		}
 		else {
-			lx = l.tw - tw - 8
-			ly = 40
+			lx = l.tw - tw - 12
+			ly = bar_h + 34
 		}
 	}
-	bg := if current {
-		gg.Color{255, 205, 40, 240}
-	} else if p.status != .active {
-		gg.Color{60, 60, 60, 200}
-	} else {
-		gg.Color{0, 0, 0, 170}
+	// Whose turn: highlighted like a selected item in Windows.
+	if current {
+		app.ctx.draw_rect_filled(lx, ly, tw, 20, win_navy)
 	}
-	app.ctx.draw_rounded_rect_filled(lx, ly, tw, 25, 8, bg)
-	app.text(lx + 10, ly + 4, label, 15, if current { black } else { white }, true)
+	col := if p.status != .active && !current { gg.Color{190, 220, 190, 255} } else { white }
+	app.text(lx + 6, ly + 3, label, 14, col, true)
 }
 
 // ── buttons ─────────────────────────────────────────────────────────────────
@@ -513,16 +507,15 @@ fn (mut app App) draw_actions(g &engine.Game, l Layout) {
 	if g.show_fast_forward && !g.fast_forward {
 		items << ['Fast forward (F)', 'ff']
 	}
-	mut x := l.tw - 14
-	y := l.south_y - 50
+	mut x := l.tw - 12
+	y := l.south_y - 40
 	for it in items.reverse() {
-		bw := app.text_w(it[0], 16, true) + 28
+		bw := app.text_w(it[0], 14, false) + 24
 		x -= bw
-		hot := it[1] in ['draw', 'pass', 'uno']
-		app.button(x, y, bw, 36, it[0], it[1], 0, hot)
-		x -= 8
+		hot := it[1] in ['draw', 'pass']
+		app.button(x, y, bw, 26, it[0], it[1], 0, hot)
+		x -= 6
 	}
-	app.button(14, 6, 80, 28, 'Menu', 'back', 0, false)
 }
 
 fn (mut app App) draw_round_over(g &engine.Game, l Layout) {
@@ -532,14 +525,14 @@ fn (mut app App) draw_round_over(g &engine.Game, l Layout) {
 	} else if g.round_loser >= 0 {
 		title = '${g.seat_name(g.round_loser)} loses the round!'
 	}
-	bw := f32(420)
-	bh := f32(124)
+	bw := f32(360)
+	bh := f32(120)
 	bx := l.cx - bw / 2
 	by := l.cy - bh / 2
-	app.ctx.draw_rounded_rect_filled(bx, by, bw, bh, 14, panel_bg)
-	app.text_center(l.cx, by + 16, title, 22, gold, true)
+	app.dialog(bx, by, bw, bh, 'Round over')
+	app.text_center(l.cx, by + 40, title, 16, black, true)
 	if g.awaiting == .next_round {
-		app.button(l.cx - 100, by + 62, 200, 44, 'Next round', 'next_round', 0, true)
+		app.button(l.cx - 55, by + 78, 110, 28, 'Next round', 'next_round', 0, true)
 	}
 }
 
@@ -548,9 +541,7 @@ fn (mut app App) draw_round_over(g &engine.Game, l Layout) {
 fn (mut app App) panel(l Layout, w f32, h f32, title string) (f32, f32) {
 	px := l.cx - w / 2
 	py := l.cy - h / 2
-	app.ctx.draw_rounded_rect_filled(px - 4, py - 4, w + 8, h + 8, 16, gg.Color{255, 205, 40, 200})
-	app.ctx.draw_rounded_rect_filled(px, py, w, h, 14, panel_bg)
-	app.text_center(l.cx, py + 16, title, 21, gold, true)
+	app.dialog(px, py, w, h, title)
 	return px, py
 }
 
@@ -558,7 +549,7 @@ fn (mut app App) draw_prompt(g &engine.Game, l Layout) {
 	p := g.pending_prompt
 	match p.kind {
 		.color {
-			app.draw_color_choice(l, 'Choose a color', 'color')
+			app.draw_color_choice(l, 'Choose a color', 'prompt_color')
 		}
 		.victim {
 			n := p.seats.len + if p.optional { 1 } else { 0 }
@@ -610,9 +601,10 @@ fn (mut app App) draw_color_choice(l Layout, title string, id string) {
 		x := px + 26 + f32(i) * 94
 		y := py + 60
 		over := app.hovered(x, y, 80, 70)
-		app.ctx.draw_rounded_rect_filled(x, y, 80, 70, 10, color_of(c))
+		app.bevel(x - 3, y - 3, 86, 76, over && app.mouse_down)
+		app.ctx.draw_rect_filled(x, y, 80, 70, color_of(c))
 		if over {
-			app.ctx.draw_rounded_rect_empty(x - 2, y - 2, 84, 74, 11, white)
+			app.ctx.draw_rect_empty(x + 3, y + 3, 74, 64, black)
 		}
 		app.hit(x, y, 80, 70, id, int(c))
 	}
@@ -705,27 +697,13 @@ fn (mut app App) draw_flies(mut g engine.Game, l Layout, now i64) {
 
 fn (mut app App) draw_sidebar(g &engine.Game, l Layout) {
 	x := l.tw
-	app.ctx.draw_rect_filled(x, 0, side_w, l.h, gg.Color{12, 16, 20, 235})
-	mut y := f32(12)
-	app.text(x + 16, y, if g.config.elimination { 'Losses (elimination)' } else { 'Rounds won' },
-		16, gold, true)
-	app.text(l.w - 16 - app.text_w('Round ${g.round_number}', 14, false), y + 2, 'Round ${g.round_number}',
-		14, gg.Color{170, 170, 170, 255}, false)
-	y += 28
-	for p in g.players {
-		score := if g.config.elimination { p.losses } else { p.wins }
-		app.text(x + 24, y, p.name, 15, white, p.seat == 0)
-		app.text(l.w - 40, y, '${score}', 15, white, true)
-		y += 22
-	}
-	y += 10
-	app.ctx.draw_rect_filled(x + 12, y, side_w - 24, 1, gg.Color{255, 255, 255, 50})
-	y += 10
-	app.text(x + 16, y, 'Table talk', 16, gold, true)
-	y += 26
+	app.bevel(x, bar_h, side_w, l.h - 2 * bar_h, false)
+	app.ctx.draw_rect_filled(x + 8, bar_h + 8, side_w - 16, l.h - 2 * bar_h - 16, white)
+	app.frame(x + 6, bar_h + 6, side_w - 12, l.h - 2 * bar_h - 12, true)
+	mut y := bar_h + 14
 	// Newest messages at the bottom; private ones only for me.
-	lh := f32(19)
-	bottom := l.h - 40
+	lh := f32(18)
+	bottom := l.h - bar_h - 12
 	mut lines := []string{}
 	mut colors := []gg.Color{}
 	mut i := g.log.len - 1
@@ -739,12 +717,8 @@ fn (mut app App) draw_sidebar(g &engine.Game, l Layout) {
 		if m.kind in [.your_play, .jump_in_now] {
 			continue
 		}
-		wrapped := app.wrap(m.text, 14, side_w - 40, false)
-		col := if m.to == 0 || m.seat == 0 || m.other == 0 {
-			gg.Color{255, 225, 120, 255}
-		} else {
-			gg.Color{220, 220, 220, 255}
-		}
+		wrapped := app.wrap(m.text, 13, side_w - 36, false)
+		col := if m.to == 0 || m.seat == 0 || m.other == 0 { win_navy } else { black }
 		for j := wrapped.len - 1; j >= 0; j-- {
 			lines << wrapped[j]
 			colors << col
@@ -755,11 +729,51 @@ fn (mut app App) draw_sidebar(g &engine.Game, l Layout) {
 		if ly < y {
 			break
 		}
-		app.text(x + 18, ly, line, 14, colors[k], false)
+		app.text(x + 14, ly, line, 13, colors[k], false)
 		ly -= lh
 	}
-	app.text(x + 16, l.h - 26, 'Right-click a card to read it', 13, gg.Color{140, 140, 140, 255},
-		false)
+}
+
+// draw_bars draws the menu bar on top and the status bar at the bottom.
+fn (mut app App) draw_bars(g &engine.Game, l Layout) {
+	app.ctx.draw_rect_filled(0, 0, l.w, bar_h, win_face)
+	app.ctx.draw_rect_filled(0, bar_h - 1, l.w, 1, win_shadow)
+	mut x := f32(4)
+	log_label := if app.side_open { 'Hide log' } else { 'Show log' }
+	for it in [['Game', 'back'], ['Rules', 'rules'], ['Options', 'options'], [log_label, 'log']] {
+		w := app.text_w(it[0], 13, false) + 16
+		if app.hovered(x, 1, w, bar_h - 2) {
+			app.ctx.draw_rect_filled(x, 1, w, bar_h - 3, win_navy)
+			app.text(x + 8, 4, it[0], 13, white, false)
+		} else {
+			app.text(x + 8, 4, it[0], 13, black, false)
+		}
+		app.hit(x, 1, w, bar_h - 2, it[1], 0)
+		x += w
+	}
+	// Status bar: the latest event, and the scores.
+	y := l.h - bar_h
+	app.bevel(0, y, l.w, bar_h, false)
+	mut scores := []string{}
+	for p in g.players {
+		n := if g.config.elimination { p.losses } else { p.wins }
+		scores << '${p.name} ${n}'
+	}
+	right := (if g.config.elimination { 'Losses: ' } else { 'Wins: ' }) + scores.join('   ') +
+		'   ·   Round ${g.round_number}'
+	rw := app.text_w(right, 12, false) + 16
+	app.frame(l.w - rw - 4, y + 2, rw, bar_h - 4, true)
+	app.text(l.w - rw + 4, y + 5, right, 12, black, false)
+	mut last := ''
+	for i := g.log.len - 1; i >= 0; i-- {
+		m := g.log[i]
+		if (m.to < 0 || m.to == 0) && m.kind != .jump_in_now {
+			last = m.text
+			break
+		}
+	}
+	app.frame(4, y + 2, l.w - rw - 12, bar_h - 4, true)
+	app.text(10, y + 5, last, 12, black, false)
 }
 
 // ── input ───────────────────────────────────────────────────────────────────
@@ -806,6 +820,16 @@ fn (mut app App) game_click(h Hit) {
 		'color' {
 			app.pick = .color
 		}
+		'log' {
+			app.side_open = !app.side_open
+		}
+		'rules' {
+			app.screen = .rules
+			app.scroll = 0
+		}
+		'options' {
+			app.screen = .settings
+		}
 		'cancel_pick' {
 			app.pick = .none_
 		}
@@ -839,6 +863,9 @@ fn (mut app App) game_click(h Hit) {
 		}
 		'ff' {
 			g.start_fast_forward()
+		}
+		'prompt_color' {
+			g.submit_color(0, unsafe { engine.CardColor(h.arg) })
 		}
 		'victim' {
 			g.submit_victim(0, h.arg)
@@ -881,6 +908,9 @@ fn (mut app App) game_key(k gg.KeyCode) {
 		}
 		.u {
 			g.human_action(0, engine.TurnAction{ kind: .call_uno })
+		}
+		.l, .tab {
+			app.side_open = !app.side_open
 		}
 		.f {
 			if g.show_fast_forward {

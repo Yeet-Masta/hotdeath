@@ -33,6 +33,8 @@ pub mut:
 	seed u64
 	// Tests: check that every card is in exactly one place at every turn boundary.
 	debug bool
+	// Development: card keys (e.g. `wild_mystery_draw`) swapped into seat 0's opening hand.
+	rig_hand []string
 }
 
 // Decision says what the game is waiting for a player to do.
@@ -149,9 +151,9 @@ pub mut:
 	direction  Direction
 
 	// All four Horsemen are in play: original Uno rules for the rest of the round.
-	apocalypse    bool
+	apocalypse     bool
 	plague_carrier int = -1
-	prophet       int = -1
+	prophet        int = -1
 	// Whose hand the Prophet last saw.
 	prophet_target int = -1
 	// Number of cards the last Mystery Draw dealt out (for Clone).
@@ -165,25 +167,25 @@ pub mut:
 	// The card drawn last (people's hands are sorted).
 	last_drawn int = -1
 
-	round_complete       bool = true
-	waiting_to_start     bool
-	round_winner         int = -1
-	round_loser          int = -1
-	round_number         int
-	fast_forward         bool
-	show_next_round      bool
-	show_fast_forward    bool
-	pending_prompt       Prompt
-	prompt_seat          int = -1
-	deciding             int = -1
-	decision             Decision
-	attack               &Attack = unsafe { nil }
-	jump_window          ?JumpWindow
-	show_indicator       bool
-	awaiting             Await
-	free_queue           []Reply
-	quit                 bool
-	finished_thread      bool
+	round_complete    bool = true
+	waiting_to_start  bool
+	round_winner      int = -1
+	round_loser       int = -1
+	round_number      int
+	fast_forward      bool
+	show_next_round   bool
+	show_fast_forward bool
+	pending_prompt    Prompt
+	prompt_seat       int = -1
+	deciding          int = -1
+	decision          Decision
+	attack            &Attack = unsafe { nil }
+	jump_window       ?JumpWindow
+	show_indicator    bool
+	awaiting          Await
+	free_queue        []Reply
+	quit              bool
+	finished_thread   bool
 
 	// For the UI.
 	log   []GameMessage
@@ -502,8 +504,31 @@ fn (mut g Game) deal_hands() {
 			}
 		}
 	}
+	g.rig_opening_hand()
 	if g.players.any(it.human) {
 		g.wait_a_bit(1)
+	}
+}
+
+// rig_opening_hand swaps the cards named in `config.rig_hand` into seat 0's hand.
+fn (mut g Game) rig_opening_hand() {
+	mut p := g.players[0]
+	for i, key in g.config.rig_hand {
+		if i >= p.hand.len {
+			break
+		}
+		idx := g.draw_pile.filter(g.deck[it].key() == key)
+		if idx.len == 0 {
+			continue
+		}
+		c := idx[0]
+		old := p.hand[i]
+		remove_from(mut g.draw_pile, c)
+		g.draw_pile.prepend(old)
+		p.hand[i] = c
+	}
+	if p.human {
+		p.hand.sort(a < b)
 	}
 }
 
@@ -778,10 +803,10 @@ pub fn identical(a CardType, b CardType) bool {
 // ── drawing ─────────────────────────────────────────────────────────────────
 
 pub enum DrawKind {
-	turn // drawing to skip a turn
-	attack // made to draw by an attack
+	turn    // drawing to skip a turn
+	attack  // made to draw by an attack
 	penalty // a broken rule
-	plain // Ping, Spreader, Gift, Gold Coin, card effects: never changed
+	plain   // Ping, Spreader, Gift, Gold Coin, card effects: never changed
 }
 
 // draw_count is how many cards `p` actually draws for `n` (the draw hierarchy).
@@ -1324,7 +1349,8 @@ fn (mut g Game) wait_reply_timeout(kind Await, ms int) ?Reply {
 				got = r
 				ok = true
 			}
-			left * time.millisecond {}
+			left * time.millisecond {
+			}
 		}
 		g.mu.lock()
 		g.check_quit()
@@ -1501,9 +1527,6 @@ fn (mut g Game) message(kind Msg) {
 }
 
 fn (mut g Game) message_full(kind Msg, seat int, other int, n int, card CardType, to int) {
-	if g.fast_forward && to < 0 && kind !in [.round_winner, .round_loser, .round_no_winner] {
-		return
-	}
 	text := format_message(kind, g.seat_name(seat), g.seat_name(other), n, card.name())
 	g.log << GameMessage{
 		kind:  kind

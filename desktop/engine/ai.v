@@ -22,7 +22,13 @@ const ai_flooded = [Special.luck, .blue_shield, .prophet, .virus, .famine, .plag
 
 fn (g &Game) skill_of(s int) int {
 	k := g.players[s].skill
-	return if k < 0 { 0 } else if k > 2 { 2 } else { k }
+	return if k < 0 {
+		0
+	} else if k > 2 {
+		2
+	} else {
+		k
+	}
 }
 
 // threat: how close `p` is to going out: 1 with one card, falling off quickly.
@@ -456,7 +462,9 @@ fn (mut g Game) ai_answer(s int) TurnAction {
 	}
 	cost := match a.kind {
 		.quit { f32(1000) }
-		.glasnost { if g.hand_has(me, .quitter) { f32(1000) } else { f32(1) } }
+		.glasnost {
+			if g.hand_has(me, .quitter) { f32(1000) } else { f32(1) }
+		}
 		.ping { f32(1.5) }
 		.virus { f32(8) }
 		.rainbow { f32(5) }

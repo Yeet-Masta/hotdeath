@@ -11,7 +11,7 @@ import time
 import engine
 
 const app_title = 'Hot Death Uno Redux'
-const side_w = 330
+const side_w = 280
 
 enum Screen {
 	menu
@@ -61,7 +61,13 @@ fn load_settings() Settings {
 }
 
 fn clamp(v int, lo int, hi int) int {
-	return if v < lo { lo } else if v > hi { hi } else { v }
+	return if v < lo {
+		lo
+	} else if v > hi {
+		hi
+	} else {
+		v
+	}
 }
 
 fn (s Settings) save() {
@@ -120,9 +126,12 @@ mut:
 	scroll    f32
 	log_seen  int
 	// Last time the game changed, to time the winner banner.
-	toast      string
-	toast_until i64
+	toast        string
+	toast_until  i64
 	confirm_quit bool
+	mouse_down   bool
+	// The pull-out log panel on the right.
+	side_open bool
 }
 
 fn main() {
@@ -153,7 +162,7 @@ fn main() {
 fn init(mut app App) {
 	for name, bytes in embedded_images() {
 		img := app.ctx.create_image_from_byte_array(bytes) or {
-			eprintln("image ${name}: ${err}")
+			eprintln('image ${name}: ${err}')
 			continue
 		}
 		app.images[name] = img
@@ -209,6 +218,8 @@ fn (mut app App) new_game() {
 		auto_uno:     s.auto_uno
 		jump_in_ms:   s.jump_ms
 		skill:        s.skill
+		// Development aid: HOTDEATH_RIG="wild_mystery_draw,red_4_death" deals you those cards.
+		rig_hand:     os.getenv('HOTDEATH_RIG').split(',').filter(it != '')
 	}
 	mut g := engine.new_game(cfg)
 	g.players[0].name = s.name
@@ -238,7 +249,30 @@ fn (mut app App) stop_game() {
 
 // ── frame & events ──────────────────────────────────────────────────────────
 
+// zoom scales the whole interface with the window: it is laid out for a
+// window 720 pixels high and grows on bigger (or fullscreen) windows.
+fn (mut app App) zoom() {
+	mut dpi := gg.dpi_scale()
+	if dpi < 0.1 {
+		dpi = 1
+	}
+	ws := app.ctx.window_size()
+	pixels := f32(ws.height) * app.ctx.scale
+	mut z := pixels / dpi / 720
+	if z < 1 {
+		z = 1
+	}
+	if z > 3 {
+		z = 3
+	}
+	app.ctx.scale = dpi * z
+	if !isnil(app.ctx.ft) {
+		app.ctx.ft.scale = dpi * z
+	}
+}
+
 fn frame(mut app App) {
+	app.zoom()
 	app.ctx.begin()
 	app.hits = []
 	match app.screen {
@@ -274,12 +308,16 @@ fn (app &App) hovered(x f32, y f32, w f32, h f32) bool {
 fn on_event(e &gg.Event, mut app App) {
 	match e.typ {
 		.mouse_move {
-			app.mx = e.mouse_x / app.ctx.scale
-			app.my = e.mouse_y / app.ctx.scale
+			app.mx = e.mouse_x
+			app.my = e.mouse_y
+		}
+		.mouse_up {
+			app.mouse_down = false
 		}
 		.mouse_down {
-			app.mx = e.mouse_x / app.ctx.scale
-			app.my = e.mouse_y / app.ctx.scale
+			app.mouse_down = true
+			app.mx = e.mouse_x
+			app.my = e.mouse_y
 			if e.mouse_button == .right {
 				app.right_click()
 				return
@@ -366,7 +404,12 @@ fn (mut app App) click(h Hit) {
 			exit(0)
 		}
 		'back' {
-			app.screen = .menu
+			// From Options or Rules, go back to a game in progress.
+			app.screen = if app.screen in [.settings, .rules] && !isnil(app.game) {
+				Screen.game
+			} else {
+				Screen.menu
+			}
 			app.scroll = 0
 		}
 		'set' {
@@ -398,13 +441,13 @@ fn (mut app App) right_click() {
 
 const white = gg.Color{255, 255, 255, 255}
 const black = gg.Color{0, 0, 0, 255}
-const gold = gg.Color{255, 205, 40, 255}
 const shade = gg.Color{0, 0, 0, 150}
-const panel_bg = gg.Color{20, 24, 28, 235}
-const btn_bg = gg.Color{45, 52, 60, 255}
-const btn_hover = gg.Color{70, 82, 95, 255}
-const btn_hot = gg.Color{190, 40, 30, 255}
-const btn_hot_hover = gg.Color{225, 60, 45, 255}
+// Classic Windows (9x) look.
+const win_face = gg.Color{192, 192, 192, 255}
+const win_shadow = gg.Color{128, 128, 128, 255}
+const win_navy = gg.Color{0, 0, 128, 255}
+const felt = gg.Color{0, 128, 0, 255}
+const bar_h = f32(22)
 
 fn color_of(c engine.CardColor) gg.Color {
 	return match c {
@@ -471,17 +514,48 @@ fn (app &App) paragraph(x f32, y f32, w f32, s string, size int, color gg.Color,
 }
 
 // button draws a text button and registers it for clicks.
+// `hot` draws the default-button black frame.
 fn (mut app App) button(x f32, y f32, w f32, h f32, label string, id string, arg int, hot bool) {
-	over := app.hovered(x, y, w, h)
-	bg := if hot {
-		if over { btn_hot_hover } else { btn_hot }
-	} else {
-		if over { btn_hover } else { btn_bg }
+	pressed := app.mouse_down && app.hovered(x, y, w, h)
+	if hot {
+		app.ctx.draw_rect_filled(x - 1, y - 1, w + 2, h + 2, black)
 	}
-	app.ctx.draw_rounded_rect_filled(x, y, w, h, 7, bg)
-	app.ctx.draw_rounded_rect_empty(x, y, w, h, 7, gg.Color{255, 255, 255, 60})
-	app.text_center(x + w / 2, y + h / 2 - 9, label, 16, white, true)
+	app.bevel(x, y, w, h, pressed)
+	off := if pressed { f32(1) } else { f32(0) }
+	app.text_center(x + w / 2 + off, y + h / 2 - 8 + off, label, 14, black, false)
 	app.hit(x, y, w, h, id, arg)
+}
+
+// bevel draws a gray 3D box, raised or sunken.
+fn (app &App) bevel(x f32, y f32, w f32, h f32, sunken bool) {
+	app.ctx.draw_rect_filled(x, y, w, h, win_face)
+	app.frame(x, y, w, h, sunken)
+}
+
+fn (app &App) frame(x f32, y f32, w f32, h f32, sunken bool) {
+	tl := if sunken { win_shadow } else { white }
+	br := if sunken { white } else { black }
+	app.ctx.draw_rect_filled(x, y, w, 1, tl)
+	app.ctx.draw_rect_filled(x, y, 1, h, tl)
+	app.ctx.draw_rect_filled(x, y + h - 1, w, 1, br)
+	app.ctx.draw_rect_filled(x + w - 1, y, 1, h, br)
+	inner := if sunken { black } else { win_shadow }
+	if sunken {
+		app.ctx.draw_rect_filled(x + 1, y + 1, w - 2, 1, inner)
+		app.ctx.draw_rect_filled(x + 1, y + 1, 1, h - 2, inner)
+	} else {
+		app.ctx.draw_rect_filled(x + 1, y + h - 2, w - 2, 1, inner)
+		app.ctx.draw_rect_filled(x + w - 2, y + 1, 1, h - 2, inner)
+	}
+}
+
+// dialog draws a Win9x dialog box with a title bar; content starts 30 px down.
+fn (app &App) dialog(x f32, y f32, w f32, h f32, title string) {
+	app.ctx.draw_rect_filled(x + 4, y + 4, w, h, gg.Color{0, 0, 0, 90})
+	app.bevel(x, y, w, h, false)
+	app.ctx.draw_rect_filled_gradient(x + 3, y + 3, w - 6, 19, win_navy, win_navy, gg.Color{16, 132, 208, 255},
+		gg.Color{16, 132, 208, 255})
+	app.text(x + 8, y + 5, title, 13, white, true)
 }
 
 fn (app &App) draw_card(t engine.CardType, face bool, x f32, y f32, w f32, h f32) {
@@ -541,7 +615,7 @@ fn (mut app App) draw_menu() {
 		app.hit(x, y, bw, bh, it[1], 0)
 		y += bh + 8
 	}
-	app.text(10, h - 24, 'F11 fullscreen  ·  F1 rules  ·  Esc menu', 14, gg.Color{150, 150, 150, 255},
+	app.text(10, h - 24, 'F11 fullscreen  ·  F1 rules  ·  L log  ·  Esc menu', 14, gg.Color{150, 150, 150, 255},
 		false)
 }
 
@@ -594,12 +668,11 @@ fn yes_no(b bool) string {
 fn (mut app App) draw_settings() {
 	w, h := app.win_size()
 	app.draw_felt()
-	pw := f32(640)
-	ph := f32(560)
+	pw := f32(560)
+	ph := f32(530)
 	px := (w - pw) / 2
 	py := (h - ph) / 2
-	app.ctx.draw_rounded_rect_filled(px, py, pw, ph, 14, panel_bg)
-	app.text_center(w / 2, py + 22, 'Settings', 30, gold, true)
+	app.dialog(px, py, pw, ph, 'Options')
 	s := app.settings
 	rows := [
 		['Computer skill', skill_names[s.skill], 'How well the computers play'],
@@ -610,14 +683,14 @@ fn (mut app App) draw_settings() {
 		['Jump-in window', '${f32(s.jump_ms) / 1000:.1f} s', 'Time you get to jump in'],
 		['Fullscreen', yes_no(s.fullscreen), 'Also F11'],
 	]
-	mut y := py + 80
+	mut y := py + 44
 	for i, r in rows {
-		app.text(px + 30, y + 4, r[0], 19, white, true)
-		app.text(px + 30, y + 30, r[2], 14, gg.Color{170, 170, 170, 255}, false)
-		app.button(px + pw - 210, y + 4, 180, 40, r[1], 'set', i, false)
+		app.text(px + 24, y + 4, r[0], 15, black, true)
+		app.text(px + 24, y + 26, r[2], 13, gg.Color{64, 64, 64, 255}, false)
+		app.button(px + pw - 190, y + 6, 160, 28, r[1], 'set', i, false)
 		y += 62
 	}
-	app.button(px + pw / 2 - 90, py + ph - 60, 180, 44, 'Back', 'back', 0, true)
+	app.button(px + pw / 2 - 45, py + ph - 46, 90, 28, 'OK', 'back', 0, true)
 }
 
 // ── card info popup ─────────────────────────────────────────────────────────
@@ -626,14 +699,14 @@ fn (mut app App) draw_info() {
 	w, h := app.win_size()
 	app.ctx.draw_rect_filled(0, 0, w, h, shade)
 	pw := f32(620)
-	ph := f32(380)
+	ph := f32(400)
 	px := (w - pw) / 2
 	py := (h - ph) / 2
-	app.ctx.draw_rounded_rect_filled(px, py, pw, ph, 14, panel_bg)
 	t := app.info
-	app.draw_card(t, true, px + 24, py + 24, 206, 320)
-	tx := px + 256
-	app.text(tx, py + 28, t.name(), 24, gold, true)
+	app.dialog(px, py, pw, ph, t.name())
+	app.draw_card(t, true, px + 20, py + 38, 206, 320)
+	tx := px + 246
+	app.text(tx, py + 40, t.name(), 20, black, true)
 	mut kind := match t.category() {
 		.plain { 'Plain card' }
 		.field { 'Field card' }
@@ -648,48 +721,56 @@ fn (mut app App) draw_info() {
 	if t.is_special() {
 		kind += ' · replaces a ${t.base().plain_name()}'
 	}
-	app.text(tx, py + 64, kind, 15, gg.Color{150, 200, 255, 255}, false)
-	app.paragraph(tx, py + 100, pw - 280, t.help(), 17, white, false)
-	app.text(tx, py + ph - 36, 'Click anywhere to close', 13, gg.Color{150, 150, 150, 255},
-		false)
+	app.text(tx, py + 70, kind, 13, win_navy, false)
+	app.paragraph(tx, py + 100, pw - 270, t.help(), 15, black, false)
+	app.text(tx, py + ph - 30, 'Click anywhere to close', 12, win_shadow, false)
 }
 
 // ── rules ───────────────────────────────────────────────────────────────────
 
 const rules_sections = [
-	['The goal', 'Hot Death Uno Redux is Uno with 43 extra cards, played by four players with four decks shuffled together: 432 cards. Everyone starts with 8 cards.\n\nNormal mode: be the first to play your last card. The scoreboard counts round wins; there are no points.\n\nElimination mode (Settings): the goal is not to be last. Going out, or being removed, takes you out safely; the last player left loses the round.'],
-	['On your turn', "Play one card that matches the top card by color, number or name. Wild cards play on anything. If you can't play, or don't want to, draw one card instead (click the draw pile or press D); that ends your turn.\n\nStacking: a Draw Two or Backstab can be stacked on another; a Wild Draw Four, Harvester of Sorrows, Hot Death or Delayed Blast can be stacked on another. Twos and fours don't mix. Mystery Draw and Spreader don't stack."],
-	['Attacks', "When a card attacks someone, that player answers straight away, even out of turn: stack another attack on it, play a defense card, or take it (Take It button or Space). Taking an attack uses up your turn.\n\nSome attacks name a victim (Virus, Ping, Glasnost and others). Directed attacks can be answered the same way. A few can't be blocked at all; the card list below says which."],
-	['Jumping in', 'After any card is played, anyone holding an identical card (same color, same number and same name) can jump in and play it at once, unless the card just played skipped them. Click the identical card during the short window after a play. Click a different card in that window and you draw 2.\n\nPlay continues from whoever jumped in. The window length is in Settings.'],
-	['UNO', "Click UNO (or press U) when you have one or two cards left. Otherwise UNO catches the first opponent with one card who hasn't called it; they draw 2. If nobody can be caught it was a false call and you draw 2.\n\nIf you play your last card without having called UNO, you haven't won: you draw 2 instead. \"Call UNO for me\" in Settings does it automatically."],
-	['Getting removed', 'Some cards remove a player from the round (Quitter, M.A.D., Martyr, Death, a wrong accusation). In normal mode a removed player loses; if only one player is left, that player wins. Down to two players, the game becomes a duel: Delayed Blast is a plain Draw Four, and Reverse, Double Skip and Reverse Skip are plain Skips.\n\nAnyone may accuse anyone of holding the Quitter. A right accusation removes the holder; a wrong one removes the accuser (elimination mode: the accuser draws 8).'],
-	['Ending a round', "Ending on a special card doesn't use its effect, except attacks and defenses, Gold Coin and AIDS. In elimination mode a final card always uses its effect.\n\nIf a round drags on past 2000 turns (for example when nobody left can draw), it is called a draw."],
-	['The Apocalypse', 'When Death, Famine, War and Conquest are all in play at once, every special card becomes its base card and the rest of the round is played by original Uno rules: no stacking, no jump-ins, no field effects. Wild Draw Four only without a card of the current color, and you may play the card you draw.'],
-	['Controls', 'Left-click a card to play it. Right-click any card to read what it does. Cards you can play right now are raised a little.\n\nKeys: D draw · Space take the attack / end turn / next round · U UNO · F fast forward · F1 rules · F11 fullscreen · Esc menu.'],
+	['The goal',
+		'Hot Death Uno Redux is Uno with 43 extra cards, played by four players with four decks shuffled together: 432 cards. Everyone starts with 8 cards.\n\nNormal mode: be the first to play your last card. The scoreboard counts round wins; there are no points.\n\nElimination mode (Settings): the goal is not to be last. Going out, or being removed, takes you out safely; the last player left loses the round.'],
+	['On your turn',
+		"Play one card that matches the top card by color, number or name. Wild cards play on anything. If you can't play, or don't want to, draw one card instead (click the draw pile or press D); that ends your turn.\n\nStacking: a Draw Two or Backstab can be stacked on another; a Wild Draw Four, Harvester of Sorrows, Hot Death or Delayed Blast can be stacked on another. Twos and fours don't mix. Mystery Draw and Spreader don't stack."],
+	['Attacks',
+		"When a card attacks someone, that player answers straight away, even out of turn: stack another attack on it, play a defense card, or take it (Take It button or Space). Taking an attack uses up your turn.\n\nSome attacks name a victim (Virus, Ping, Glasnost and others). Directed attacks can be answered the same way. A few can't be blocked at all; the card list below says which."],
+	['Jumping in',
+		'After any card is played, anyone holding an identical card (same color, same number and same name) can jump in and play it at once, unless the card just played skipped them. Click the identical card during the short window after a play. Click a different card in that window and you draw 2.\n\nPlay continues from whoever jumped in. The window length is in Settings.'],
+	['UNO',
+		'Click UNO (or press U) when you have one or two cards left. Otherwise UNO catches the first opponent with one card who hasn\'t called it; they draw 2. If nobody can be caught it was a false call and you draw 2.\n\nIf you play your last card without having called UNO, you haven\'t won: you draw 2 instead. "Call UNO for me" in Settings does it automatically.'],
+	['Getting removed',
+		'Some cards remove a player from the round (Quitter, M.A.D., Martyr, Death, a wrong accusation). In normal mode a removed player loses; if only one player is left, that player wins. Down to two players, the game becomes a duel: Delayed Blast is a plain Draw Four, and Reverse, Double Skip and Reverse Skip are plain Skips.\n\nAnyone may accuse anyone of holding the Quitter. A right accusation removes the holder; a wrong one removes the accuser (elimination mode: the accuser draws 8).'],
+	['Ending a round',
+		"Ending on a special card doesn't use its effect, except attacks and defenses, Gold Coin and AIDS. In elimination mode a final card always uses its effect.\n\nIf a round drags on past 2000 turns (for example when nobody left can draw), it is called a draw."],
+	['The Apocalypse',
+		'When Death, Famine, War and Conquest are all in play at once, every special card becomes its base card and the rest of the round is played by original Uno rules: no stacking, no jump-ins, no field effects. Wild Draw Four only without a card of the current color, and you may play the card you draw.'],
+	['Controls',
+		'Left-click a card to play it. Right-click any card to read what it does. Cards you can play right now are raised a little.\n\nKeys: D draw · Space take the attack / end turn / next round · U UNO · L show or hide the log · F fast forward · F1 rules · F11 fullscreen · Esc menu.'],
 ]
 
 fn (mut app App) draw_rules() {
 	w, h := app.win_size()
-	app.ctx.draw_rect_filled(0, 0, w, h, gg.Color{16, 20, 24, 255})
+	app.ctx.draw_rect_filled(0, 0, w, h, white)
 	cw := if w - 80 > 900 { f32(900) } else { w - 80 }
 	x := (w - cw) / 2
 	mut y := 70 - app.scroll
-	app.text(x, y, 'How to play', 32, gold, true)
+	app.text(x, y, 'How to play', 28, black, true)
 	y += 56
 	for sec in rules_sections {
-		app.text(x, y, sec[0], 22, gg.Color{120, 200, 255, 255}, true)
+		app.text(x, y, sec[0], 19, win_navy, true)
 		y += 34
-		y += app.paragraph(x, y, cw, sec[1], 16, white, false) + 18
+		y += app.paragraph(x, y, cw, sec[1], 15, black, false) + 18
 	}
-	app.text(x, y, 'The cards', 26, gold, true)
+	app.text(x, y, 'The cards', 24, black, true)
 	y += 40
 	y += app.paragraph(x, y, cw, 'Plain cards are numbers 0-9, Skip, Reverse, Draw Two, Wild and Wild Draw Four. These special cards replace some of them. Click a card for a larger view.',
-		16, white, false) + 16
+		15, black, false) + 16
 	groups := [engine.Category.attack, .defense, .field, .global, .technical]
 	group_names := ['Attacks', 'Defenses', 'Field cards (stay in play in front of a player)',
 		'Whole-table cards', 'Technical cards']
 	for gi, cat in groups {
-		app.text(x, y, group_names[gi], 21, gg.Color{120, 200, 255, 255}, true)
+		app.text(x, y, group_names[gi], 18, win_navy, true)
 		y += 34
 		mut seen := []engine.Special{}
 		for ti, t in app.types {
@@ -709,24 +790,23 @@ fn (mut app App) draw_rules() {
 			}
 			n := app.deck.filter(it.special == t.special).len
 			title += '   (x${n})'
-			app.text(x + cardw + 16, y + 4, title, 18, white, true)
-			used := app.paragraph(x + cardw + 16, y + 30, cw - cardw - 16, t.help(), 15,
-				gg.Color{210, 210, 210, 255}, false)
+			app.text(x + cardw + 16, y + 4, title, 16, black, true)
+			used := app.paragraph(x + cardw + 16, y + 30, cw - cardw - 16, t.help(), 14,
+				gg.Color{40, 40, 40, 255}, false)
 			y += if used + 34 > cardh { used + 44 } else { cardh + 12 }
 		}
 		y += 10
 	}
 	y += 20
-	app.text(x, y, '* directed: its player picks the target.', 15, gg.Color{170, 170, 170, 255},
+	app.text(x, y, '* directed: its player picks the target.', 14, win_shadow,
 		false)
 	y += 60
 	max_scroll := y + app.scroll - h
 	if app.scroll > max_scroll && max_scroll > 0 {
 		app.scroll = max_scroll
 	}
-	app.ctx.draw_rect_filled(0, 0, w, 54, gg.Color{16, 20, 24, 255})
-	app.button(14, 8, 110, 38, 'Back', 'back', 0, true)
-	app.text(140, 18, 'Scroll with the mouse wheel or Page Up / Page Down', 14, gg.Color{150, 150, 150, 255},
-		false)
+	app.bevel(0, 0, w, 40, false)
+	app.button(8, 7, 80, 26, 'Back', 'back', 0, true)
+	app.text(104, 13, 'Scroll with the mouse wheel or Page Up / Page Down', 13, black, false)
 	_ = time.now()
 }

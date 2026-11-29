@@ -166,9 +166,11 @@ pub fn (s Special) replaces() []CardColor {
 		.aids, .clone, .virus { [CardColor.green, .green] }
 		.backstab, .cure, .dodge, .double_skip, .gift, .reverse_skip, .spreader { suits }
 		.blue_shield, .penn_state { [CardColor.blue, .blue] }
-		.communism, .conquest, .death, .famine, .magic_5, .martyr, .prophet, .quitter, .war { [
+		.communism, .conquest, .death, .famine, .magic_5, .martyr, .prophet, .quitter, .war {
+			[
 				CardColor.red,
-			] }
+			]
+		}
 		.delayed_blast, .harvester, .hot_death { [CardColor.wild, .wild] }
 		.ftpip, .fuck_you, .recycler, .flood { [CardColor.blue] }
 		.glasnost { [CardColor.red, .red] }
@@ -186,10 +188,14 @@ pub fn (s Special) category() Category {
 	return match s {
 		.normal { .plain }
 		.blue_shield, .conquest, .death, .famine, .luck, .plague, .prophet, .virus, .war, .yin,
-		.yang { .field }
+		.yang {
+			.field
+		}
 		.aids, .dodge, .ftpip, .fuck_you, .holy_defender, .magic_5, .penn_state { .defense }
 		.backstab, .delayed_blast, .glasnost, .harvester, .hot_death, .mad, .mystery_draw, .ping,
-		.quitter, .taste_the_rainbow { .attack }
+		.quitter, .taste_the_rainbow {
+			.attack
+		}
 		.communism, .spreader, .flood { .global }
 		else { .technical }
 	}
@@ -411,53 +417,105 @@ pub fn (t CardType) help() string {
 				.skip { 'Skips the next player.' }
 				.reverse { 'Reverses the direction of play.' }
 				.wild { 'Plays on anything. Choose the next color.' }
-				.wild_draw_four { 'Plays on anything. Choose the next color; the next player draws 4. Stacks with Draw Fours.' }
+				.wild_draw_four {
+					'Plays on anything. Choose the next color; the next player draws 4. Stacks with Draw Fours.'
+				}
 				else { 'A plain number card.' }
 			}
 		}
-		.sixty_nine { 'Works as a 6 or a 9 of its color, and its number is 69. Jumps in on (and can be jumped on by) a 6 or 9 of its color.' }
-		.aids { 'When you are made to draw, split the cards with whoever made you draw (they get the odd card). On Quitter, its player is removed too; on Glasnost, both hands are shown. Not on Spreader, Ping or field cards.' }
+		.sixty_nine {
+			'Works as a 6 or a 9 of its color, and its number is 69. Jumps in on (and can be jumped on by) a 6 or 9 of its color.'
+		}
+		.aids {
+			'When you are made to draw, split the cards with whoever made you draw (they get the odd card). On Quitter, its player is removed too; on Glasnost, both hands are shown. Not on Spreader, Ping or field cards.'
+		}
 		.backstab { 'Reverses play, then the player before you draws 2. Stacks with Draw Twos.' }
-		.blue_shield { 'Field card. Draw attacks on you are blocked and your turn is skipped; 4 or more cards break the shield. Harvester of Sorrows breaks it and you still draw. You may stack instead.' }
-		.clone { "Repeats the effect of the card below it on the next player. On a stack it adds the last card's amount again. Plays on anything. Not field cards or Communism." }
-		.communism { "Everyone's cards are pooled and shared out evenly. Field cards you are dealt come into play for you." }
-		.conquest { 'Horseman, field card. On your turn you may invade a player instead of playing: both pick a number card, higher wins. Capture an army from everyone to become the Conqueror and change the color before you play.' }
+		.blue_shield {
+			'Field card. Draw attacks on you are blocked and your turn is skipped; 4 or more cards break the shield. Harvester of Sorrows breaks it and you still draw. You may stack instead.'
+		}
+		.clone {
+			"Repeats the effect of the card below it on the next player. On a stack it adds the last card's amount again. Plays on anything. Not field cards or Communism."
+		}
+		.communism {
+			"Everyone's cards are pooled and shared out evenly. Field cards you are dealt come into play for you."
+		}
+		.conquest {
+			'Horseman, field card. On your turn you may invade a player instead of playing: both pick a number card, higher wins. Capture an army from everyone to become the Conqueror and change the color before you play.'
+		}
 		.cure { 'Cures one Virus on you.' }
-		.death { 'Horseman. Pick a victim; the top card of the draw pile sets how many turns they have left (4 if it is not a number). At 0 they are out. Luck adds a turn, Virus takes one. Unblockable.' }
-		.delayed_blast { 'Skips the next player; the one after draws 4. Stacks with Draw Fours. In a duel, a plain Draw Four.' }
-		.dodge { 'When attacked, the attack misses you and goes to the next player. Not Harvester of Sorrows, AIDS or Spreader.' }
+		.death {
+			'Horseman. Pick a victim; the top card of the draw pile sets how many turns they have left (4 if it is not a number). At 0 they are out. Luck adds a turn, Virus takes one. Unblockable.'
+		}
+		.delayed_blast {
+			'Skips the next player; the one after draws 4. Stacks with Draw Fours. In a duel, a plain Draw Four.'
+		}
+		.dodge {
+			'When attacked, the attack misses you and goes to the next player. Not Harvester of Sorrows, AIDS or Spreader.'
+		}
 		.double_skip { 'Skips the next two players.' }
-		.famine { 'Horseman. While it is out you must play whenever you can, and keep playing after plain cards. If you cannot play, draw until you can.' }
-		.ftpip { 'When attacked, send the attack to a player of your choice. Play continues after you unless they defend.' }
-		.fuck_you { 'Sends any attack back to where it started and reverses play. Plays on anything; without an attack it is a Reverse.' }
+		.famine {
+			'Horseman. While it is out you must play whenever you can, and keep playing after plain cards. If you cannot play, draw until you can.'
+		}
+		.ftpip {
+			'When attacked, send the attack to a player of your choice. Play continues after you unless they defend.'
+		}
+		.fuck_you {
+			'Sends any attack back to where it started and reverses play. Plays on anything; without an attack it is a Reverse.'
+		}
 		.gift { 'Give one of your other cards to a player of your choice (not your last card).' }
-		.glasnost { 'Pick a player: their hand is laid out face up. Holding Quitter gets them caught.' }
+		.glasnost {
+			'Pick a player: their hand is laid out face up. Holding Quitter gets them caught.'
+		}
 		.gold_coin { 'Flip a coin. Heads: draw one card per player and hand them out as you like.' }
 		.harvester { 'Draw 4. Unblockable, stacks with Draw Fours, breaks Blue Shields.' }
-		.holy_defender { 'Blocks attacks except Harvester of Sorrows, Ping, Gift, AIDS and Spreader. Whenever it is played you may remove a Horseman.' }
+		.holy_defender {
+			'Blocks attacks except Harvester of Sorrows, Ping, Gift, AIDS and Spreader. Whenever it is played you may remove a Horseman.'
+		}
 		.hot_death { 'Draw 8. Stacks with Draw Fours and Eights.' }
 		.i_dont_like_these { 'Throw away your hand and draw the same number of new cards.' }
 		.luck { 'Field card: draw one card less every time you have to draw.' }
 		.mad { 'You and a player of your choice drop your hands and leave the round.' }
-		.magic_5 { 'When attacked, takes 8 off the stack for every Hot Death in it. Plays on anything.' }
+		.magic_5 {
+			'When attacked, takes 8 off the stack for every Hot Death in it. Plays on anything.'
+		}
 		.martyr { 'You leave the round and give all your cards to a player of your choice.' }
-		.mystery_draw { 'Played on a 1 to 9 (or the 69), the next player draws that many cards. Otherwise a Wild.' }
-		.necromancer { 'Bring back a player who is out, with 8 new cards. Anyone can stop it with a Fuck You.' }
-		.penn_state { "The only answer to Spreader, played for you: the Spreader's player draws your 2 cards instead." }
+		.mystery_draw {
+			'Played on a 1 to 9 (or the 69), the next player draws that many cards. Otherwise a Wild.'
+		}
+		.necromancer {
+			'Bring back a player who is out, with 8 new cards. Anyone can stop it with a Fuck You.'
+		}
+		.penn_state {
+			"The only answer to Spreader, played for you: the Spreader's player draws your 2 cards instead."
+		}
 		.ping { 'A player of your choice draws exactly 1 card.' }
-		.plague { "Comes into play when drawn. Everyone else draws a card after each turn until its carrier's next turn." }
-		.prophet { "Field card. You see a player's hand. Others may ask you once a turn whether that player has a card; the answer is always true. A yes on Quitter removes its holder." }
-		.quitter { 'The next player is removed from the round (elimination mode: you are). Anyone caught holding it is removed.' }
-		.recycler { 'Reverses play. Later cards go on a new pile until a reverse card is played; then the next player draws that whole pile.' }
+		.plague {
+			"Comes into play when drawn. Everyone else draws a card after each turn until its carrier's next turn."
+		}
+		.prophet {
+			"Field card. You see a player's hand. Others may ask you once a turn whether that player has a card; the answer is always true. A yes on Quitter removes its holder."
+		}
+		.quitter {
+			'The next player is removed from the round (elimination mode: you are). Anyone caught holding it is removed.'
+		}
+		.recycler {
+			'Reverses play. Later cards go on a new pile until a reverse card is played; then the next player draws that whole pile.'
+		}
 		.reverse_skip { 'Reverses play and skips the next player.' }
 		.spreader { 'Everyone else draws 2 and you go again. Only Penn State stops it.' }
 		.swap { 'Swap hands with the player before you, then reverse play.' }
-		.taste_the_rainbow { 'The next player draws until they have drawn all four colors or a wild.' }
+		.taste_the_rainbow {
+			'The next player draws until they have drawn all four colors or a wild.'
+		}
 		.chosen_one { 'Draw 5, keep one, the rest go back on top of the draw pile.' }
-		.flood { 'Washes away field cards except Death, War, Conquest, Yin and Yang. Ends the Plague.' }
+		.flood {
+			'Washes away field cards except Death, War, Conquest, Yin and Yang. Ends the Plague.'
+		}
 		.virus { 'Infect a player: they draw one extra card every time they draw, until cured.' }
 		.war { 'Horseman. Everyone turns up a card and may not play its color until War is gone.' }
-		.yin, .yang { 'Like Luck, and in play the moment you draw it. With its partner (Yin/Yang) on another player you team up; with both you are immune to most attacks.' }
+		.yin, .yang {
+			'Like Luck, and in play the moment you draw it. With its partner (Yin/Yang) on another player you team up; with both you are immune to most attacks.'
+		}
 	}
 }
 

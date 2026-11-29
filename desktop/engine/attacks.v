@@ -169,12 +169,12 @@ fn (mut g Game) answer(v int, c int, mut a Attack) {
 	vp.remove_card(c)
 	g.note_emptied(v)
 	g.message_full(.plays, v, -1, 0, t, -1)
-	g.put_on_pile(c, v)
 	g.top_type = t
 	g.has_top = true
 	if t.color != .wild {
 		g.curr_color = t.color
 	}
+	g.put_on_pile(c, v)
 	if vp.hand.len == 1 {
 		g.after_play_uno(v)
 	}

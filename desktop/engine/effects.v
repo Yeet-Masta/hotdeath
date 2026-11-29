@@ -57,7 +57,9 @@ fn (mut g Game) pick(s int, reason Reason, forced int) int {
 fn opens_attack(t CardType, elimination bool) bool {
 	return match t.special {
 		.normal { t.face == .draw_two || t.face == .wild_draw_four }
-		.backstab, .harvester, .hot_death, .delayed_blast, .taste_the_rainbow, .mystery_draw { true }
+		.backstab, .harvester, .hot_death, .delayed_blast, .taste_the_rainbow, .mystery_draw {
+			true
+		}
 		.quitter { !elimination }
 		else { false }
 	}
@@ -88,13 +90,13 @@ fn (mut g Game) play_card(s int, c int, jumping bool) {
 	last := p.hand.len == 0
 	activates := g.apocalypse || g.config.elimination || !last || activates_as_last_card(t)
 	to_field := !g.apocalypse && activates && t.category() == .field
-	if !to_field {
-		g.put_on_pile(c, s)
-	}
 	g.top_type = t
 	g.has_top = true
 	if t.color != .wild {
 		g.curr_color = t.color
+	}
+	if !to_field {
+		g.put_on_pile(c, s)
 	}
 	if p.hand.len == 1 {
 		g.after_play_uno(s)
@@ -1057,6 +1059,11 @@ fn (mut g Game) necromancer(s int) {
 	tp.war_card = -1
 	tp.status = .active
 	tp.teammate = -1
+	if tp.human {
+		// A person is back in: no more fast forward.
+		g.fast_forward = false
+		g.show_fast_forward = false
+	}
 	g.message_full(.revived, target, s, 0, CardType{}, -1)
 	for _ in 0 .. hand_size {
 		g.draw_one(target)
