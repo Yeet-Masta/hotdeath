@@ -2,6 +2,8 @@ package com.smorgasbork.hotdeath.engine
 
 import kotlin.math.pow
 import kotlin.math.sqrt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
 /**
@@ -10,7 +12,16 @@ import kotlin.random.Random
  *   1 = Strong  – holds wilds while opponents have many cards; smarter heuristics;
  *                 targets the opponent closest to winning
  *   2 = Expert  – all of Strong, plus color-balance optimisation, endgame pressure
- *                 (skip cards to protect its own win), and smarter v3 card use
+ *                 (skip cards to protect its own win), smarter v3 card use, and
+ *                 a Monte Carlo lookahead: its best few plays are each played out
+ *                 to the end of the round on guesses of the hidden cards
+ *                 ([Lookahead]), and a play that clearly does better wins
+ *
+ * Strong and Expert also look ahead: they count the cards they have not seen
+ * and remember who had to draw on which color, to judge whether the player
+ * after them can follow a play. They pick plays and colors that leave
+ * someone close to going out stuck, and plan their last two cards so the
+ * final one stays playable. (Expert weighs this fully, Strong half.)
  *
  * Strong and Expert also stop the next player when they are about to go out,
  * shed points when anyone is close to winning, keep Holy Defender and
@@ -58,15 +69,37 @@ class ComputerController(private val random: Random = Random.Default) : PlayerCo
 		// Pick the color we hold the most of so follow-up plays are more likely.
 		// Stronger players also count what those cards are worth, to dump points.
 		val values = if (skill >= 1) me.hand.estimateValue() else null
-		return CardColor.SUITS
-			.map { suit ->
-				val cards = me.hand.cards.filter { it.color == suit }
-				val worth = values?.let { v -> cards.sumOf { v.valueOf(it) } } ?: 0
-				Triple(suit, cards.size, cards.size * 10 + worth / 5)
+		val read = if (skill >= 1) TableRead(game, me) else null
+		return bestColor(game, me, values, read, without = null)
+	}
+
+	/**
+	 * The color to name: the one we can follow with most (and, for stronger
+	 * players, dump the most points in), and that the player after us is
+	 * least likely to follow.
+	 */
+	private fun bestColor(game: Game, me: Player, values: HandValue?, read: TableRead?, without: Card?): CardColor {
+		val cards = me.hand.cards
+		val next = game.getNextPlayer(me)
+		var best = CardColor.RED
+		var bestScore = Int.MIN_VALUE
+		for (suit in CardColor.SUITS) {
+			var count = 0
+			var worth = 0
+			for (c in cards) if (c !== without && c.color == suit) {
+				count++
+				if (values != null) worth += values.valueOf(c)
 			}
-			.filter { it.second > 0 }
-			.maxByOrNull { it.third }?.first
-			?: CardColor.RED
+			var s = count * 10 + worth / 5
+			if (read != null && next !== me) s += (stuckBonus(next) * (1f - read.pFollow(next, suit, null)) / 2).toInt()
+			// Naming a color we do not hold only makes sense to block someone.
+			if (count == 0) s -= 15
+			if (s > bestScore) {
+				bestScore = s
+				best = suit
+			}
+		}
+		return best
 	}
 
 	override suspend fun chooseVictim(game: Game, me: Player, reason: VictimReason): Seat {
@@ -124,6 +157,7 @@ class ComputerController(private val random: Random = Random.Default) : PlayerCo
 		}
 
 		val values = hand.estimateValue()
+		val read = if (skill >= 1 && !game.penalty.isActive) TableRead(game, me) else null
 		val ctx = Context(
 			game = game,
 			me = me,
@@ -132,26 +166,45 @@ class ComputerController(private val random: Random = Random.Default) : PlayerCo
 			wildCount = hand.countSuit(CardColor.WILD),
 			penaltyCards = game.penalty.numCards,
 			baseBalance = colorBalance(hand, null),
+			read = read,
+			wildColor = if (read != null) bestColor(game, me, values, read, without = null) else null,
 		)
 
 		var maxTestVal = Int.MIN_VALUE
 		var best: Card? = null
+		val scored = ArrayList<Pair<Card, Int>>()
 		for (tc in hand.cards) {
 			val check = game.evaluate(hand, tc)
 			if (check == PlayCheck.INVALID) continue
 			// Always play a defender immediately when under a heavy penalty.
-			if (check == PlayCheck.DEFENDER && ctx.penaltyCards >= DEFEND_THRESHOLD) {
-				best = tc
-				break
-			}
+			if (check == PlayCheck.DEFENDER && ctx.penaltyCards >= DEFEND_THRESHOLD) return TurnAction.Play(tc)
 			val testVal = scoreCandidate(ctx, tc)
+			scored += tc to testVal
 			if (testVal >= maxTestVal) {
 				maxTestVal = testVal
 				best = tc
 			}
 		}
 
+		if (skill >= 2 && scored.size >= 2 && (game.paced || LookaheadLimits.inTests)) {
+			lookahead(game, me, scored)?.let { best = it }
+		}
 		return best?.let { TurnAction.Play(it) } ?: TurnAction.Draw
+	}
+
+	/**
+	 * Plays the most promising cards out to the end of the round on guesses
+	 * of the hidden cards (see [Lookahead]), off the main thread, and returns
+	 * the one that did best; null if there was no time.
+	 */
+	private suspend fun lookahead(game: Game, me: Player, scored: List<Pair<Card, Int>>): Card? {
+		val top = scored.sortedByDescending { it.second }.take(LookaheadLimits.candidates).map { it.first }
+		val look = Lookahead(game.capture(), game.config, me.seat, game.players.map { it.voids.toSet() }, Random(random.nextLong()))
+		val ids = top.map { it.deckIndex }
+		val deadline = System.nanoTime() + LookaheadLimits.ms * 1_000_000
+		val pick = withContext(Dispatchers.Default) { look.best(ids, LookaheadLimits.rollouts, deadline) } ?: return null
+		// The table may have changed while we thought (e.g. the seat was taken back).
+		return top.firstOrNull { it.deckIndex == pick && it in me.hand }
 	}
 
 	private class Context(
@@ -164,6 +217,10 @@ class ComputerController(private val random: Random = Random.Default) : PlayerCo
 		val penaltyCards: Int,
 		/** Color balance of the whole hand, computed once per turn. */
 		val baseBalance: Double,
+		/** What we can tell about the other hands; null when not looking ahead. */
+		val read: TableRead?,
+		/** The color we would name after a wild. */
+		val wildColor: CardColor?,
 	)
 
 	/** Heuristic value of playing `tc`. Higher = more desirable. */
@@ -191,6 +248,7 @@ class ComputerController(private val random: Random = Random.Default) : PlayerCo
 			testVal = adjustForColorBalance(ctx, tc, testVal)
 			testVal = adjustForEndgamePressure(ctx, tc, testVal)
 		}
+		testVal = adjustForLookahead(ctx, tc, testVal)
 
 		if (ctx.penaltyCards >= DEFEND_THRESHOLD) testVal = adjustForDefender(ctx, tc, testVal)
 		return testVal
@@ -337,6 +395,123 @@ class ComputerController(private val random: Random = Random.Default) : PlayerCo
 			change > 0.25 -> testVal - 20
 			else -> testVal
 		}
+	}
+
+	// -------------------------------------------------------------------------
+	// Lookahead
+	// -------------------------------------------------------------------------
+
+	/**
+	 * What this player can tell about the other hands: the cards it has not
+	 * seen (deck minus its hand, the discard pile and face-up cards), and the
+	 * colors each player is known to be out of.
+	 */
+	private class TableRead(game: Game, private val me: Player) {
+		private val byColor = IntArray(CardColor.entries.size)
+		private val byValue = IntArray(CardValue.entries.size)
+		private var unseen = 0
+
+		init {
+			val seen = HashSet<Card>(game.deck.cards.size)
+			seen.addAll(me.hand.cards)
+			seen.addAll(game.discardPile.asList)
+			for (p in game.players) if (p !== me) for (c in p.hand.cards) if (p.hand.isVisible(c)) seen += c
+			for (c in game.deck.cards) if (c !in seen) {
+				byColor[c.color.ordinal]++
+				byValue[c.value.ordinal]++
+				unseen++
+			}
+		}
+
+		/** Chance that [p] holds a card that plays on [color] (and [value], if given). */
+		fun pFollow(p: Player, color: CardColor, value: CardValue?): Float {
+			if (p === me || !p.active) return 1f
+			var hidden = 0
+			for (c in p.hand.cards) {
+				if (!p.hand.isVisible(c)) hidden++
+				else if (c.color == color || c.color == CardColor.WILD || (value != null && c.value == value)) return 1f
+			}
+			if (hidden == 0 || unseen == 0) return 0f
+			// They had to draw on this color and have not been given cards since.
+			if (color in p.voids) return if (value == null) 0f else 0.1f
+			var fits = byColor[color.ordinal] + byColor[CardColor.WILD.ordinal]
+			if (value != null) fits += byValue[value.ordinal] / 2
+			val miss = 1f - (fits.toFloat() / unseen).coerceIn(0f, 1f)
+			var none = 1f
+			repeat(hidden) { none *= miss }
+			return 1f - none
+		}
+	}
+
+	/** How much leaving [p] unable to play is worth: a lot when they are about to go out. */
+	private fun stuckBonus(p: Player): Float {
+		val urgency = when (p.hand.size) {
+			0 -> 0f
+			1 -> 1f
+			2 -> 0.7f
+			3 -> 0.4f
+			4 -> 0.2f
+			else -> 0.08f
+		}
+		return 10f + 90f * urgency
+	}
+
+	/**
+	 * Who [tc] passes over (they lose their turn) and who then plays, or null
+	 * for cards that start an attack instead.
+	 */
+	private fun turnAfter(game: Game, me: Player, tc: Card): Pair<List<Player>, Player>? {
+		val v = tc.value
+		if (game.activePlayerCount < 2 || v == CardValue.WILD_DRAW || v == CardValue.DRAW_SPREAD) return null
+		// Reverse-Skip turns the play around first, then skips.
+		val step: (Player) -> Player =
+			if (v == CardValue.REVERSE_SKIP) game::getPlayerBefore else { p -> game.getNextPlayer(p) }
+		val skips = when {
+			v == CardValue.SKIP_DOUBLE && game.activePlayerCount > 2 -> 2
+			v.isSkipFamily || v == CardValue.REVERSE_SKIP || v == CardValue.DRAW -> 1
+			else -> 0
+		}
+		if (skips == 0 && v.isReverseFamily) {
+			return emptyList<Player>() to if (game.activePlayerCount == 2) me else game.getPlayerBefore(me)
+		}
+		val passed = ArrayList<Player>(skips)
+		var p = step(me)
+		repeat(skips) {
+			if (p !== me) passed += p
+			p = step(p)
+		}
+		return passed to p
+	}
+
+	/**
+	 * One play ahead: will whoever plays next be able to follow this card?
+	 * And with two cards left, keep the one that can follow it.
+	 */
+	private fun adjustForLookahead(ctx: Context, tc: Card, testValIn: Int): Int {
+		val read = ctx.read ?: return testValIn
+		val weight = if (skill >= 2) 1f else 0.5f
+		val me = ctx.me
+		val color = if (tc.color == CardColor.WILD) ctx.wildColor ?: return testValIn else tc.color
+		var bonus = 0f
+
+		// Players a skip or draw passes over are certainly stuck; the one who
+		// plays next is stuck only if they cannot follow.
+		turnAfter(ctx.game, me, tc)?.let { (passed, f) ->
+			for (p in passed) bonus += stuckBonus(p)
+			if (f !== me) bonus += stuckBonus(f) * (1f - read.pFollow(f, color, tc.value))
+		}
+
+		val cards = me.hand.cards
+		if (cards.size == 2) {
+			val last = if (cards[0] === tc) cards[1] else cards[0]
+			bonus += if (last.color == CardColor.WILD || last.color == color || last.value == tc.value) 60f else -30f
+		}
+
+		var follow = 0
+		for (c in cards) if (c !== tc && (c.color == color || c.value == tc.value || c.color == CardColor.WILD)) follow++
+		bonus += follow * 3f
+
+		return testValIn + (bonus * weight).toInt()
 	}
 
 	// -------------------------------------------------------------------------

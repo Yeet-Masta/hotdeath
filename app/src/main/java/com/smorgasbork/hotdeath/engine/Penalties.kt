@@ -111,6 +111,7 @@ internal suspend fun Game.forceDraw(p: Player, n: Int) {
 			break
 		}
 		p.hand.add(c)
+		p.voids.clear()
 		emit(GameEvent.CardDrawn(c, p.seat, p.hand.isVisible(c), animMs()))
 		waitABit(15)
 	}

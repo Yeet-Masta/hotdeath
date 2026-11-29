@@ -26,13 +26,18 @@ class Game private constructor(
 	private val random: Random,
 	/** False in tests: skip all animation delays. */
 	private val pacing: Boolean,
+	/** Chooses who plays each seat instead of [GameConfig.humanSeats] (lookahead, tests). */
+	controllerFor: ((Seat) -> PlayerController)? = null,
 ) {
 
 	val deckType: DeckType get() = deck.deckType
+	/** Animations and delays are on (a real game, not a test or a lookahead rollout). */
+	val paced: Boolean get() = pacing
 	val standardRules: Boolean get() = deckType.standardRules
 
 	val players: List<Player> = Seat.entries.map { seat ->
-		val controller = if (seat in config.humanSeats) HumanController() else ComputerController()
+		val controller = controllerFor?.invoke(seat)
+			?: if (seat in config.humanSeats) HumanController() else ComputerController()
 		Player(seat, controller)
 	}
 
@@ -393,6 +398,7 @@ class Game private constructor(
 	private suspend fun executeDrawCard() {
 		val p = cp
 		val card = playerDraws(p) ?: return
+		p.voids.clear()
 		emit(GameEvent.CardDrawn(card, p.seat, p.hand.isVisible(card), animMs()))
 		waitABit(2)
 		logger("${p.seat} draws ${card.type}")
@@ -410,6 +416,9 @@ class Game private constructor(
 			currPlayer = nextPlayer()
 		} else {
 			val p = cp
+			// Nothing in this hand fit: everyone now knows it holds none of this color.
+			p.voids.clear()
+			currColor?.takeIf { it != CardColor.WILD }?.let { p.voids += it }
 			val card = playerDraws(p) ?: return
 			emit(GameEvent.CardDrawn(card, p.seat, p.hand.isVisible(card), animMs()))
 			waitABit(2)
@@ -771,8 +780,11 @@ class Game private constructor(
 			Game(config, CardDeck(config.deckType), random, pacing)
 
 		/** Rebuilds a game from a snapshot; throws [IllegalArgumentException] if it is unusable. */
-		fun restore(s: GameSnapshot, config: GameConfig, random: Random = Random.Default, pacing: Boolean = true): Game {
-			val g = Game(config, CardDeck(s.deckType), random, pacing)
+		fun restore(
+			s: GameSnapshot, config: GameConfig, random: Random = Random.Default, pacing: Boolean = true,
+			controllerFor: ((Seat) -> PlayerController)? = null,
+		): Game {
+			val g = Game(config, CardDeck(s.deckType), random, pacing, controllerFor)
 			fun card(i: Int): Card? = g.deck[i]
 			fun seatPlayer(n: Int): Player? = Seat.fromNumber(n)?.let { g.player(it) }
 

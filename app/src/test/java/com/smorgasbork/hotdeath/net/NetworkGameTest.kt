@@ -89,6 +89,10 @@ private class Bot(private val session: GameSession, private val deck: CardDeck) 
 				tried.clear()
 				next(v)
 			}
+		} else {
+			// A new turn can look just like the last one (drew, passed, nobody
+			// played since): forget it so the next turn is played.
+			turnKey = null
 		}
 	}
 

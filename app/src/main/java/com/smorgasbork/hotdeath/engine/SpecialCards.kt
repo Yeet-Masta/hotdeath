@@ -208,6 +208,7 @@ private suspend fun Game.ping() {
 	val drawn = drawFromPile()
 	if (drawn != null) {
 		victim.hand.add(drawn)
+		victim.voids.clear()
 		emit(GameEvent.CardDrawn(drawn, victim.seat, victim.hand.isVisible(drawn), animMs()))
 		waitABit(15)
 	}
@@ -222,6 +223,8 @@ private fun Game.swapHands(a: Player, b: Player) {
 	for (c in cardsB) b.hand.remove(c)
 	for (c in cardsB) a.hand.add(c)
 	for (c in cardsA) b.hand.add(c)
+	a.voids.clear()
+	b.voids.clear()
 	changed()
 }
 

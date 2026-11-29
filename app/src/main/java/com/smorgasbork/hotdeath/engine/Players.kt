@@ -99,6 +99,13 @@ class Player(val seat: Seat, val controller: PlayerController) {
 	var hasTriedDrawing: Boolean = false
 	var lastDrawn: Card? = null
 
+	/**
+	 * Colors everyone saw this player could not follow: they had to draw on
+	 * them, so they held no card of that color and no wild. Forgotten once they
+	 * get cards nobody saw.
+	 */
+	val voids: MutableSet<CardColor> = HashSet(4)
+
 	var lastScore: Int = 0
 	var lastVirusPenalty: Int = 0
 	var totalScore: Int = 0
@@ -110,6 +117,7 @@ class Player(val seat: Seat, val controller: PlayerController) {
 	fun resetRound(faceUp: Boolean) {
 		hand = Hand(faceUp).also { it.keepSorted = controller is HumanController }
 		active = true
+		voids.clear()
 	}
 
 	fun resetGame(faceUp: Boolean) {
