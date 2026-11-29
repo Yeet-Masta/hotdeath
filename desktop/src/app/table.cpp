@@ -10,11 +10,13 @@ namespace hd::ui {
 Layout App::layout() const {
     float w = win_w(), h = win_h();
     float k = std::clamp(h / 700, 0.85f, 1.3f);
-    float cw = 103 * k, ch = 160 * k;
+    // Full-size art is 103 x 160; your hand and the piles are drawn at 80%.
+    float bw = 103 * k, bh = 160 * k;
+    float cw = bw * 0.8f, ch = bh * 0.8f;
     float tw = side_open ? w - side_w : w;
     return Layout{
         .w = w, .h = h, .tw = tw, .cw = cw, .ch = ch,
-        .sw = cw * 0.55f, .sh = ch * 0.55f, .fw = cw * 0.48f, .fh = ch * 0.48f,
+        .sw = bw * 0.55f, .sh = bh * 0.55f, .fw = bw * 0.48f, .fh = bh * 0.48f,
         .cx = tw / 2, .cy = h / 2 - 20 * k, .south_y = h - bar_h - ch - 12,
     };
 }
@@ -54,9 +56,9 @@ std::vector<Box> App::field_boxes(const Layout& l, int s, int n) const {
     for (int i = 0; i < n; ++i) {
         auto fi = static_cast<float>(i);
         if (s == seat_south)
-            out.push_back({l.cx - 3.2f * l.cw + fi * gap, l.south_y - l.fh - 72, l.fw, l.fh});
+            out.push_back({l.cx - 4.0f * l.cw + fi * gap, l.south_y - l.fh - 72, l.fw, l.fh});
         else if (s == seat_north)
-            out.push_back({l.cx - 3.2f * l.cw + fi * gap, bar_h + 30 + l.sh + 16, l.fw, l.fh});
+            out.push_back({l.cx - 4.0f * l.cw + fi * gap, bar_h + 30 + l.sh + 16, l.fw, l.fh});
         else {
             float x = s == seat_west ? 14 + l.sh + 16 : l.tw - 14 - l.sh - 16 - l.fw - 2 * gap;
             float y0 = l.cy - l.fh * 1.4f;
