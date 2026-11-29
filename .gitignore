@@ -5,7 +5,3 @@ app/build
 build
 hotdeath.iml
 app/release/
-desktop/hotdeath
-desktop/hotdeath.exe
-desktop/*.exe
-desktop/dist/
