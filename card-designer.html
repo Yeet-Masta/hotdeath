@@ -623,7 +623,7 @@ function drawCard(ctx, d, pxW, pxH) {
   const strength = (d.dither ?? 40) / 100;
   if (strength > 0 && !baseImg) ditherCanvas(ctx, pxW, pxH, strength, hashStr(d.id || "x"));
   const wear = (d.edgeWear ?? 60) / 100;
-  if (wear > 0 && !baseImg) wearEdges(ctx, pxW, pxH, wear, hashStr((d.id || "x") + "/edge"));
+  if (wear > 0 && !baseImg) wearEdges(ctx, pxW, pxH, wear, hashStr((d.id || "x") + "/edge"), d.edgeSpecks !== false);
 }
 /*
  * Played-deck edges, measured from the original scans: the outer 1-3px are
@@ -632,7 +632,7 @@ function drawCard(ctx, d, pxW, pxH) {
  * with the odd deeper scuff, and is laid out in card units so every density
  * gets the same pattern.
  */
-function wearEdges(ctx, pxW, pxH, strength, seed) {
+function wearEdges(ctx, pxW, pxH, strength, seed, specks = true) {
   const img = ctx.getImageData(0, 0, pxW, pxH), px = img.data;
   const sx = pxW / W, sy = pxH / H, R = 7;
   // value noise on a grid of `cell` card units
@@ -661,7 +661,7 @@ function wearEdges(ctx, pxW, pxH, strength, seed) {
       // uneven reach: wobble along the edge plus occasional deeper scuffs
       const reach = band * (0.55 + 0.7 * coarse(u, v)) + (scuff(u, v) > 0.78 ? 2.2 * strength : 0);
       // pale specks where the ink has rubbed off, thinning out away from the edge
-      const speck = fine(u * 1.7 + 31, v * 1.7 + 17) > 0.8 - 0.25 * strength * Math.max(0, 1 - dist / (reach * 2.2));
+      const speck = specks && fine(u * 1.7 + 31, v * 1.7 + 17) > 0.8 - 0.25 * strength * Math.max(0, 1 - dist / (reach * 2.2));
       let w = 1 - dist / reach;
       if (speck) w = Math.max(w, 0.55);
       if (w <= 0) continue;
