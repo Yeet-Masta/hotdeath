@@ -153,7 +153,7 @@ def _close(a, b):
 
 
 def base_design(key, color):
-    return {"id": key, "color": color, "corner": "", "shape": "square", "shapeScale": 100, "dither": 40, "edgeWear": 75,
+    return {"id": key, "color": color, "corner": "", "shape": "square", "shapeScale": 100, "dither": 40, "edgeWear": 75, "edgeSpecks": False,
             "border": False, "center": "", "centerColor": "auto", "centerSize": 51, "title": "", "caption": "",
             "captionColor": "#ffffff", "font": "Source Sans 3:900", "titleSize": 15, "artScale": 78, "artX": 0, "artY": 0}
 
@@ -216,7 +216,7 @@ def designs(types_kt, icons):
     # after the original back: a tilted "HD" (yellow, cracked), here on a red oval tilted the same way;
     # dithered like the rest of the deck
     # the original back's off-white border: about 8px, inner panel corners about 3px, a bright rim inside
-    d.update(edgeSpecks=False, border=True, borderWidth=8, borderColor="#dad4cb", borderRadius=3, borderRim="#faf7ef",
+    d.update(edgeSpecks="even", border=True, borderWidth=8, borderColor="#dad4cb", borderRadius=3, borderRim="#faf7ef",
              shape="oval", shapeW=92, shapeH=58, shapeRotate=-35, shapeFill="#cb0d28",
              logo=dict(text="HD", font="Bungee", size=39, stretch=0.72, rotate=-35, tracking=-2, fill="#ffc800",
                        stroke="#1d1b1a", strokeW=2.8, cracks=0, cy=80, maxW=66))
