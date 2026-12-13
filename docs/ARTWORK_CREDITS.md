@@ -17,7 +17,6 @@ The card faces are drawn by the Card Workshop. Their pictures come from
 | [crown](https://game-icons.net/1x1/lorc/crown.html) | lorc |
 | [crown-coin](https://game-icons.net/1x1/lorc/crown-coin.html) | lorc |
 | [crystal-wand](https://game-icons.net/1x1/lorc/crystal-wand.html) | lorc |
-| [death-skull](https://game-icons.net/1x1/sbed/death-skull.html) | sbed |
 | [dna2](https://game-icons.net/1x1/lorc/dna2.html) | lorc |
 | [dodging](https://game-icons.net/1x1/lorc/dodging.html) | lorc |
 | [drop](https://game-icons.net/1x1/lorc/drop.html) | lorc |
@@ -25,7 +24,6 @@ The card faces are drawn by the Card Workshop. Their pictures come from
 | [expanded-rays](https://game-icons.net/1x1/lorc/expanded-rays.html) | lorc |
 | [explosion-rays](https://game-icons.net/1x1/lorc/explosion-rays.html) | lorc |
 | [eye-target](https://game-icons.net/1x1/delapouite/eye-target.html) | delapouite |
-| [fire](https://game-icons.net/1x1/sbed/fire.html) | sbed |
 | [flood](https://game-icons.net/1x1/delapouite/flood.html) | delapouite |
 | [grim-reaper](https://game-icons.net/1x1/lorc/grim-reaper.html) | lorc |
 | [hammer-sickle](https://game-icons.net/1x1/delapouite/hammer-sickle.html) | delapouite |
