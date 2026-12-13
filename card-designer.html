@@ -700,7 +700,7 @@ function ditherCanvas(ctx, pxW, pxH, strength, seed) {
       for (let x = cx * cell; x < Math.min(pxW, (cx + 1) * cell); x++) {
         const i = (y * pxW + x) * 4; r += px[i]; g += px[i + 1]; b += px[i + 2]; a += px[i + 3]; n++;
       }
-    const k = cy * cw + cx, noise = (rand() - 0.5) * 2 * grain;
+    const k = cy * cw + cx, noise = (rand() + rand() - 1) * Math.max(grain, step * 1.0);
     buf[k * 3] = r / n + noise; buf[k * 3 + 1] = g / n + noise; buf[k * 3 + 2] = b / n + noise;
     alpha[k] = a / n > 160 ? 1 : 0;
   }

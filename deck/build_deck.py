@@ -224,6 +224,42 @@ def designs(types_kt, icons):
     return out
 
 
+def quantize(img, n=256, iters=12):
+    """Reduce to `n` colors with a weighted k-means over the RGBA colors, seeded from the octree palette.
+
+    The octree on its own puts few palette entries on the darker end of a card's lighting gradient,
+    which wipes out the dither grain toward the bottom of the card."""
+    import numpy as np
+    from PIL import Image
+    px = np.asarray(img).reshape(-1, 4).astype(np.float32)
+    cols, inv, cnt = np.unique(px, axis=0, return_inverse=True, return_counts=True)
+    inv = inv.reshape(-1)
+    if len(cols) <= n:
+        cent = cols.copy()
+    else:
+        seed = img.quantize(n, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).convert("RGBA")
+        cent = np.array([c for _, c in seed.getcolors(1 << 20)], np.float32)
+        # the octree often hands back fewer than n colors; top up with the colors farthest from the palette
+        while len(cent) < n:
+            far = ((cols[:, None, :] - cent[None]) ** 2).sum(-1).min(1) * cnt
+            cent = np.vstack([cent, cols[far.argmax()]])
+        w = cnt.astype(np.float32)[:, None]
+        for _ in range(iters):
+            lab = ((cols[:, None, :] - cent[None]) ** 2).sum(-1).argmin(1)
+            for k in range(len(cent)):
+                m = lab == k
+                if m.any():
+                    cent[k] = (cols[m] * w[m]).sum(0) / w[m].sum()
+    lab = ((cols[:, None, :] - cent[None]) ** 2).sum(-1).argmin(1)
+    cent = np.clip(np.rint(cent), 0, 255).astype(np.uint8)
+    out = Image.new("P", img.size)
+    pal = cent[:, :3].reshape(-1).tolist()
+    out.putpalette(pal + [0] * (768 - len(pal)))
+    out.putdata(lab[inv].tolist())
+    out.info["transparency"] = bytes(cent[:, 3].tolist())
+    return out
+
+
 def main():
     svgdir = sys.argv[1]
     if len(sys.argv) < 3:
@@ -241,9 +277,9 @@ def main():
     from PIL import Image
     for r in json.loads(out):
         img = Image.open(io.BytesIO(base64.b64decode(r["png"].split(",", 1)[1]))).convert("RGBA")
-        # The original card PNGs were reduced to 128 colors; do the same (already dithered).
-        img = img.quantize(colors=128, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
-        img.save(res / r["dir"] / f"card_{r['key']}.png", optimize=True)
+        # Palette PNG like the originals (they used 128 colors; 256 keeps the grain even top to bottom).
+        img = quantize(img)
+        img.save(res / r["dir"] / f"card_{r['key']}.png", optimize=True, transparency=img.info["transparency"])
     print(f"wrote {len(cards)} cards x {len(densities)} densities")
 
     lines = ["# Card artwork credits", "",
